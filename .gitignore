@@ -1,0 +1,8 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Salidas locales de experimentos (las que se conservan se copian a docs/)
+out/
