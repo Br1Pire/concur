@@ -14,3 +14,30 @@ tema P15: editor colaborativo offline distribuido.
 ## Estado
 
 En construcción. Fase 1: prototipo sobre Ray Core.
+
+## Requisitos
+
+- Linux (probado en Ubuntu 24.04 sobre WSL2).
+- Python 3.12 con el módulo `venv` (`sudo apt install python3.12-venv`).
+
+## Instalación
+
+Desde la raíz del repositorio:
+
+```sh
+python3 -m venv ~/.venvs/concur
+source ~/.venvs/concur/bin/activate
+pip install -r requirements.txt
+```
+
+El entorno virtual puede ir en cualquier ruta. En WSL conviene que esté dentro
+del sistema de archivos de Linux y no en `/mnt/...`, porque ahí la instalación
+es mucho más lenta.
+
+## Estructura
+
+```
+concur/     código del sistema
+scripts/    guiones para levantar el sistema y lanzar experimentos
+tests/      tests deterministas
+```
