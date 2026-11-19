@@ -29,3 +29,14 @@ class Insert(NamedTuple):
     id: OpId
     after: Optional[OpId]
     char: str
+
+
+class Delete(NamedTuple):
+    """Marca como borrado el carácter con id `target`.
+
+    El carácter no se quita de la secuencia (tombstone): otras réplicas pueden
+    seguir usándolo como referencia en sus inserciones.
+    """
+
+    id: OpId
+    target: OpId

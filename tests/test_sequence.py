@@ -59,3 +59,36 @@ def test_invalid_arguments():
         s.insert(-1, "x")
     with pytest.raises(ValueError):
         s.insert(0, "xy")
+
+
+def test_delete_hides_character():
+    s = Sequence("a")
+    for i, c in enumerate("abc"):
+        s.insert(i, c)
+    s.delete(1)
+    assert s.text() == "ac"
+
+
+def test_delete_returns_op_with_target_id():
+    s = Sequence("a")
+    ins = s.insert(0, "x")
+    dele = s.delete(0)
+    assert dele.target == ins.id
+    assert dele.id != ins.id
+    assert s.text() == ""
+
+
+def test_insert_after_delete_uses_visible_positions():
+    s = Sequence("a")
+    for i, c in enumerate("abc"):
+        s.insert(i, c)
+    s.delete(1)
+    s.insert(1, "X")
+    assert s.text() == "aXc"
+
+
+def test_delete_out_of_range():
+    s = Sequence("a")
+    s.insert(0, "a")
+    with pytest.raises(IndexError):
+        s.delete(1)
