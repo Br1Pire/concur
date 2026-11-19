@@ -21,6 +21,9 @@ class Sequence:
         self.replica_id = replica_id
         self.clock = 0  # reloj de Lamport: solo sube
         self._items: list[Element] = []  # en orden de documento, con tombstones
+        self._by_id: dict[OpId, Element] = {}  # para saber si un carácter ya llegó
+        self._seen: set[OpId] = set()  # ids de operaciones ya aplicadas
+        self.pending: list[Insert | Delete] = []  # esperan a que llegue su causa
 
     def insert(self, index: int, char: str) -> Insert:
         """Inserta `char` en la posición visible `index` y devuelve la operación."""
@@ -49,13 +52,46 @@ class Sequence:
         return op
 
     def apply(self, op: Insert | Delete) -> None:
-        """Aplica una operación, propia o de otra réplica."""
+        """Aplica una operación, propia o de otra réplica.
+
+        Es idempotente (repetirla no cambia nada) y, si su causa aún no ha
+        llegado, la deja en `pending` hasta que llegue.
+        """
+        if op.id in self._seen:
+            return
+        if not self._ready(op):
+            if op not in self.pending:
+                self.pending.append(op)
+            return
+        self._apply_now(op)
+        self._drain_pending()
+
+    def _ready(self, op: Insert | Delete) -> bool:
+        """Una inserción necesita su `after`; un borrado, su `target`."""
+        needed = op.after if isinstance(op, Insert) else op.target
+        return needed is None or needed in self._by_id
+
+    def _apply_now(self, op: Insert | Delete) -> None:
         # Regla de Lamport: lo que escriba después tendrá un id mayor que lo visto.
         self.clock = max(self.clock, op.id.counter)
+        self._seen.add(op.id)
         if isinstance(op, Insert):
             self._integrate(op)
         else:
-            self._items[self._find(op.target)].deleted = True
+            self._by_id[op.target].deleted = True
+
+    def _drain_pending(self) -> None:
+        """Aplicar una operación puede desbloquear otras; repetir hasta que no."""
+        progress = True
+        while progress:
+            progress = False
+            for op in list(self.pending):
+                if op.id in self._seen:
+                    self.pending.remove(op)
+                elif self._ready(op):
+                    self.pending.remove(op)
+                    self._apply_now(op)
+                    progress = True
 
     def _integrate(self, op: Insert) -> None:
         """Coloca la inserción tras `after`, desempatando con las concurrentes.
@@ -68,7 +104,9 @@ class Sequence:
         i = self._find(op.after) + 1
         while i < len(self._items) and self._items[i].id > op.id:
             i += 1
-        self._items.insert(i, Element(op.id, op.char))
+        element = Element(op.id, op.char)
+        self._items.insert(i, element)
+        self._by_id[op.id] = element
 
     def text(self) -> str:
         return "".join(e.char for e in self._visible())

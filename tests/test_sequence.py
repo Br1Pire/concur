@@ -129,3 +129,54 @@ def test_insert_after_a_character_deleted_by_another_replica():
     a.apply(op_b)
     b.apply(op_a)
     assert a.text() == b.text() == "Z"  # la Z no se pierde
+
+
+def test_applying_an_operation_twice_changes_nothing():
+    a, b = Sequence("a"), Sequence("b")
+    ins = a.insert(0, "x")
+    dele = a.delete(0)
+    for op in (ins, ins, dele, dele, ins):
+        b.apply(op)
+    assert b.text() == ""
+    assert b.pending == []
+
+
+def test_operation_waits_for_its_cause():
+    a, b = Sequence("a"), Sequence("b")
+    first = a.insert(0, "a")
+    second = a.insert(1, "b")  # depende de first
+    b.apply(second)
+    assert b.text() == ""
+    assert b.pending == [second]
+    b.apply(first)
+    assert b.text() == "ab"
+    assert b.pending == []
+
+
+def test_delete_arriving_before_its_insert_waits():
+    a, b = Sequence("a"), Sequence("b")
+    ins = a.insert(0, "x")
+    dele = a.delete(0)
+    b.apply(dele)
+    assert b.pending == [dele]
+    b.apply(ins)
+    assert b.text() == ""
+    assert b.pending == []
+
+
+def test_waiting_operation_is_not_queued_twice():
+    a, b = Sequence("a"), Sequence("b")
+    a.insert(0, "a")
+    second = a.insert(1, "b")
+    b.apply(second)
+    b.apply(second)
+    assert len(b.pending) == 1
+
+
+def test_chain_of_waiting_operations_unblocks_in_cascade():
+    a, b = Sequence("a"), Sequence("b")
+    ops = [a.insert(i, c) for i, c in enumerate("abcd")]
+    for op in reversed(ops):
+        b.apply(op)
+    assert b.text() == "abcd"
+    assert b.pending == []
