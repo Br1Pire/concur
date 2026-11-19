@@ -92,3 +92,40 @@ def test_delete_out_of_range():
     s.insert(0, "a")
     with pytest.raises(IndexError):
         s.delete(1)
+
+
+def test_remote_insert_and_delete_are_applied():
+    a, b = Sequence("a"), Sequence("b")
+    ops = [a.insert(0, "h"), a.insert(1, "i"), a.delete(0)]
+    for op in ops:
+        b.apply(op)
+    assert b.text() == a.text() == "i"
+
+
+def test_concurrent_inserts_at_same_place_converge():
+    a, b = Sequence("a"), Sequence("b")
+    op_a = a.insert(0, "x")  # id (1, a)
+    op_b = b.insert(0, "y")  # id (1, b), mayor: queda primero
+    a.apply(op_b)
+    b.apply(op_a)
+    assert a.text() == b.text() == "yx"
+
+
+def test_clock_catches_up_with_remote_ops():
+    a, b = Sequence("a"), Sequence("b")
+    for i in range(5):
+        a_op = a.insert(i, "x")
+        b.apply(a_op)
+    mine = b.insert(5, "y")
+    assert mine.id.counter == 6
+
+
+def test_insert_after_a_character_deleted_by_another_replica():
+    a, b = Sequence("a"), Sequence("b")
+    base = a.insert(0, "k")
+    b.apply(base)
+    op_a = a.insert(1, "Z")  # a escribe tras "k"
+    op_b = b.delete(0)  # b borra "k" a la vez
+    a.apply(op_b)
+    b.apply(op_a)
+    assert a.text() == b.text() == "Z"  # la Z no se pierde

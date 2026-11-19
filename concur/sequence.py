@@ -1,7 +1,7 @@
 """Secuencia replicada: el texto del documento en una réplica.
 
-Módulo puro, sin Ray. Por ahora solo edición local con borrado por tombstones;
-aplicar operaciones de otras réplicas llega a continuación.
+Módulo puro, sin Ray. Las ediciones locales y las operaciones de otras réplicas
+pasan por el mismo camino, `apply`.
 """
 
 from dataclasses import dataclass
@@ -34,10 +34,7 @@ class Sequence:
         after = visible[index - 1].id if index > 0 else None
         self.clock += 1
         op = Insert(OpId(self.clock, self.replica_id), after, char)
-
-        # Su id es mayor que todos los que esta réplica conoce, así que
-        # colocarla justo detrás de `after` es correcto sin más reglas.
-        self._items.insert(self._find(after) + 1, Element(op.id, op.char))
+        self.apply(op)
         return op
 
     def delete(self, index: int) -> Delete:
@@ -48,8 +45,30 @@ class Sequence:
 
         self.clock += 1
         op = Delete(OpId(self.clock, self.replica_id), visible[index].id)
-        visible[index].deleted = True
+        self.apply(op)
         return op
+
+    def apply(self, op: Insert | Delete) -> None:
+        """Aplica una operación, propia o de otra réplica."""
+        # Regla de Lamport: lo que escriba después tendrá un id mayor que lo visto.
+        self.clock = max(self.clock, op.id.counter)
+        if isinstance(op, Insert):
+            self._integrate(op)
+        else:
+            self._items[self._find(op.target)].deleted = True
+
+    def _integrate(self, op: Insert) -> None:
+        """Coloca la inserción tras `after`, desempatando con las concurrentes.
+
+        Justo detrás de `after` puede haber elementos insertados por otras
+        réplicas en el mismo sitio (o colgando de ellos). Todos tienen id mayor
+        que `after`. Se salta los que tengan id mayor que el nuevo: el id mayor
+        queda más cerca de `after`. Así todas las réplicas llegan al mismo orden.
+        """
+        i = self._find(op.after) + 1
+        while i < len(self._items) and self._items[i].id > op.id:
+            i += 1
+        self._items.insert(i, Element(op.id, op.char))
 
     def text(self) -> str:
         return "".join(e.char for e in self._visible())
