@@ -91,3 +91,25 @@ def test_round_survives_a_dead_replica_still_in_the_registry(ray_cluster):
 
     results = sync_round(registry, random.Random(0))  # no debe lanzar excepción
     assert any(sent is None for _, _, sent in results)
+
+
+def test_offline_replica_keeps_editing_but_is_not_synced(ray_cluster):
+    a, b = Replica.remote("a"), Replica.remote("b")
+    ray.get(a.set_online.remote(False))
+
+    ray.get(a.insert.remote(0, "x"))  # sigue aceptando ediciones locales
+    ray.get(b.insert.remote(0, "y"))
+
+    assert sync_pair(a, b) is None  # no hay intercambio
+    assert ray.get(a.text.remote()) == "x"
+    assert ray.get(b.text.remote()) == "y"
+
+
+def test_offline_replica_drops_incoming_operations(ray_cluster):
+    a, b = Replica.remote("a"), Replica.remote("b")
+    op = ray.get(b.insert.remote(0, "y"))
+    ray.get(a.set_online.remote(False))
+
+    ray.get(a.apply.remote([op]))
+    assert ray.get(a.text.remote()) == ""
+    assert ray.get(a.vector.remote()) == {}  # no la registró: se la reclamará luego

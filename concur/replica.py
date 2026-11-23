@@ -33,6 +33,7 @@ class Replica:
         self.replica_id = replica_id
         self.seq = Sequence(replica_id)
         self.oplog = OpLog()  # todas las operaciones conocidas, para sincronizar
+        self.online = True  # offline: edita en local pero no envía ni recibe
         self._log_file = None
         if log_path:
             os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
@@ -52,8 +53,22 @@ class Replica:
         self._log("local", **describe(op), text=self.seq.text())
         return op
 
+    def set_online(self, online: bool) -> None:
+        """Interruptor de red. Offline equivale a una partición de esta réplica."""
+        if online != self.online:
+            self.online = online
+            self._log("online" if online else "offline")
+
+    def is_online(self) -> bool:
+        return self.online
+
     def apply(self, ops) -> None:
         """Aplica operaciones que vienen de otra réplica."""
+        if not self.online:
+            # No se pierden: siguen en el log de quien las envió y el vector
+            # las reclamará al reconectar.
+            self._log("dropped", count=len(ops))
+            return
         for op in ops:
             self.oplog.add(op)
             status = self.seq.apply(op)

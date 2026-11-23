@@ -12,11 +12,14 @@ import ray
 from ray.exceptions import RayActorError
 
 
-def sync_pair(a, b) -> tuple[int, int]:
-    """Intercambia con `a` y `b` lo que le falta a cada una.
+def sync_pair(a, b) -> tuple[int, int] | None:
+    """Intercambia entre `a` y `b` lo que le falta a cada una.
 
-    Devuelve cuántas operaciones se enviaron a `a` y a `b`.
+    Devuelve cuántas operaciones se enviaron a `a` y a `b`, o None si no hubo
+    intercambio porque alguna está desconectada.
     """
+    if not all(ray.get([a.is_online.remote(), b.is_online.remote()])):
+        return None
     vector_a, vector_b = ray.get([a.vector.remote(), b.vector.remote()])
     for_a, for_b = ray.get([b.missing.remote(vector_a), a.missing.remote(vector_b)])
     ray.get([a.apply.remote(for_a), b.apply.remote(for_b)])
