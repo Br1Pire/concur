@@ -38,6 +38,8 @@ es mucho más lenta.
 
 ```
 concur/     código del sistema
+web/        página web del cliente
 scripts/    guiones para levantar el sistema y lanzar experimentos
 tests/      tests deterministas
+docs/       documentación; empieza por docs/CONTRATO.md (lo que el sistema garantiza)
 ```

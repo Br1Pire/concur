@@ -1,0 +1,90 @@
+# Contrato de comportamiento de Concur
+
+Versión 1.0, congelada el 2026-11-23. Los cambios posteriores se justifican y se anotan al final.
+
+Este documento describe **lo que se puede observar desde fuera** del sistema. No dice cómo se ejecuta ni qué tecnología hay debajo: cualquier implementación que cumpla esto es válida. Las garantías G1 a G7 son lo que debe sobrevivir a un rediseño interno.
+
+## 1. Modelo
+
+- Hay **un documento** de texto, una secuencia de caracteres (puntos de código Unicode).
+- Hay un conjunto fijo de **réplicas** con nombre (por defecto `a`, `b` y `c`). Cada réplica guarda una **copia completa** del documento.
+- Un cliente edita **a través de una réplica**. Cada edición se aplica primero en esa réplica y llega a las demás por **sincronización**.
+- Una réplica puede estar **conectada** o **desconectada**. Desconectada, sigue aceptando ediciones locales, pero ni envía ni recibe cambios.
+- Una edición es de **un solo carácter**: insertar un carácter o borrar uno. Las posiciones se cuentan en caracteres, desde 0.
+
+## 2. Operaciones
+
+La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "..."}`.
+
+| Operación | Petición | Efecto | Resultado |
+|---|---|---|---|
+| Listar | `GET /replicas` | ninguno | estado de todas las réplicas |
+| Leer | `GET /replicas/<r>` | ninguno | estado de la réplica `r` |
+| Insertar | `POST /replicas/<r>/insert` con `{"index": i, "char": "x"}` | inserta `x` en la posición `i` de `r` | estado de `r` tras la edición |
+| Borrar | `POST /replicas/<r>/delete` con `{"index": i}` | borra el carácter en la posición `i` de `r` | estado de `r` tras la edición |
+| Desconectar | `POST /replicas/<r>/offline` | `r` deja de enviar y recibir; sigue editando | estado de `r` |
+| Reconectar | `POST /replicas/<r>/online` | `r` se conecta y se pone al día con las demás conectadas | estado de `r` y `received` (nº de operaciones recibidas) |
+| Sincronizar | `POST /sync` | una ronda de intercambio entre réplicas conectadas | `{"ok": true}` |
+
+**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) y `pending` (operaciones recibidas que esperan a aquello de lo que dependen).
+
+**Errores:**
+
+| Código | Cuándo |
+|---|---|
+| 400 | posición fuera de rango (`0 <= i <= longitud` al insertar, `0 <= i < longitud` al borrar); `char` que no es exactamente un carácter; campo ausente o de tipo incorrecto; cuerpo que no es JSON |
+| 404 | réplica o ruta inexistente |
+
+Una petición con error **no cambia el estado**.
+
+## 3. Garantías
+
+| | Garantía | Evidencia |
+|---|---|---|
+| G1 | **Lectura de la propia escritura.** Cuando una edición devuelve éxito, la réplica ya muestra el cambio, sin esperar a ninguna otra. | `test_contract.py::test_g1_*` |
+| G2 | **Escritura local siempre disponible.** Una réplica desconectada acepta ediciones y las conserva. | `test_g2_*` |
+| G3 | **Convergencia.** Si todas las réplicas llegan a recibir las mismas operaciones, tienen el mismo texto, sea cual sea el orden de llegada y aunque haya repeticiones. | `test_g3_*`; `tests/test_convergence.py`; experimento F19 |
+| G4 | **Sin pérdida ni duplicación.** Todo carácter insertado y no borrado aparece exactamente una vez; todo carácter borrado deja de aparecer y no reaparece; lo que escribe una réplica de forma seguida conserva su orden. | `test_g4_*`; F19 |
+| G5 | **Idempotencia.** Recibir otra vez una operación ya recibida no cambia nada. | `test_g5_*`; `tests/test_sequence.py` |
+| G6 | **Dependencia directa.** Una operación no se hace visible antes de aquello de lo que depende: insertar tras un carácter exige que ese carácter exista, y borrar un carácter exige que exista. Si aún no ha llegado, la operación espera (`pending`). | `tests/test_sequence.py` |
+| G7 | **Reconciliación al reconectar.** Al reconectar, la réplica recibe lo que se perdió y las demás reciben lo que ella hizo desconectada. Tras ello, las réplicas conectadas coinciden. | `test_g7_*` |
+
+## 4. Modelo de consistencia, en historias observables
+
+**Consistencia eventual fuerte.** Dos réplicas que han recibido el mismo conjunto de operaciones tienen el mismo texto, sin necesidad de coordinarse para decidir. Mientras tanto, pueden diferir.
+
+Una historia es la lista de lecturas y escrituras que un observador ve. Ejemplo permitido, con `a` y `b` partiendo de un documento vacío:
+
+```
+a: insert(0, "x")  -> a lee "x"
+b: insert(0, "y")  -> b lee "y"       (concurrentes: ninguna ha visto a la otra)
+sync
+a lee "yx" ; b lee "yx"               (mismo texto en las dos)
+```
+
+Historias **no permitidas**:
+
+```
+tras recibir ambas ediciones:  a lee "yx" y b lee "xy"     (no convergen: viola G3)
+tras recibir ambas ediciones:  a lee "y"                   (perdió la "x": viola G4)
+tras recibir dos veces la misma edición:  a lee "xx"       (duplicó: viola G5)
+```
+
+El contrato **no fija** cuál de los dos órdenes (`"yx"` o `"xy"`) sale en una edición concurrente, solo que es el mismo en todas las réplicas.
+
+## 5. Lo que NO se garantiza
+
+- **Cota de tiempo** para converger. Se garantiza que las réplicas coinciden cuando han recibido lo mismo, no cuándo ocurre.
+- **Lecturas iguales en el mismo instante.** Dos réplicas conectadas pueden mostrar textos distintos durante un rato.
+- **Consistencia causal completa.** Solo se garantiza la dependencia directa (G6). Dos ediciones de una misma réplica que no dependen una de otra pueden hacerse visibles en otra réplica en orden distinto.
+- **Orden global** de las operaciones ni relación con el tiempo real.
+- **Posición del cursor** de un cliente: no forma parte del estado ni se preserva ante cambios remotos.
+- **Durabilidad.** Si una réplica falla, no se promete que conserve su contenido.
+- **Autenticación ni autorización.** Cualquiera que llegue a la API puede editar. La demo solo escucha en la máquina local.
+- **Varios documentos, ediciones de varios caracteres, formato de texto, historial.** No existen en esta versión.
+
+## 6. Cambios
+
+| Versión | Fecha | Cambio |
+|---|---|---|
+| 1.0 | 2026-11-23 | Primera versión y congelación. |
