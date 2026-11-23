@@ -180,3 +180,12 @@ def test_chain_of_waiting_operations_unblocks_in_cascade():
         b.apply(op)
     assert b.text() == "abcd"
     assert b.pending == []
+
+
+def test_apply_reports_what_happened():
+    a, b = Sequence("a"), Sequence("b")
+    first = a.insert(0, "a")
+    second = a.insert(1, "b")
+    assert b.apply(second) == "pending"
+    assert b.apply(first) == "applied"
+    assert b.apply(first) == "duplicate"

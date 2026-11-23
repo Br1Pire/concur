@@ -51,20 +51,22 @@ class Sequence:
         self.apply(op)
         return op
 
-    def apply(self, op: Insert | Delete) -> None:
+    def apply(self, op: Insert | Delete) -> str:
         """Aplica una operación, propia o de otra réplica.
 
         Es idempotente (repetirla no cambia nada) y, si su causa aún no ha
-        llegado, la deja en `pending` hasta que llegue.
+        llegado, la deja en `pending` hasta que llegue. Devuelve qué pasó:
+        "applied", "duplicate" o "pending".
         """
         if op.id in self._seen:
-            return
+            return "duplicate"
         if not self._ready(op):
             if op not in self.pending:
                 self.pending.append(op)
-            return
+            return "pending"
         self._apply_now(op)
         self._drain_pending()
+        return "applied"
 
     def _ready(self, op: Insert | Delete) -> bool:
         """Una inserción necesita su `after`; un borrado, su `target`."""
