@@ -12,6 +12,7 @@ import time
 import ray
 
 from concur.ops import Delete, Insert, OpId
+from concur.oplog import OpLog
 from concur.sequence import Sequence
 
 
@@ -22,8 +23,8 @@ def op_name(op_id: OpId | None) -> str | None:
 
 def describe(op: Insert | Delete) -> dict:
     if isinstance(op, Insert):
-        return {"kind": "insert", "op": op_name(op.id), "after": op_name(op.after), "char": op.char}
-    return {"kind": "delete", "op": op_name(op.id), "target": op_name(op.target)}
+        return {"kind": "insert", "op": op_name(op.id), "seq": op.seq, "after": op_name(op.after), "char": op.char}
+    return {"kind": "delete", "op": op_name(op.id), "seq": op.seq, "target": op_name(op.target)}
 
 
 @ray.remote
@@ -31,6 +32,7 @@ class Replica:
     def __init__(self, replica_id: str, log_path: str | None = None):
         self.replica_id = replica_id
         self.seq = Sequence(replica_id)
+        self.oplog = OpLog()  # todas las operaciones conocidas, para sincronizar
         self._log_file = None
         if log_path:
             os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
@@ -40,17 +42,20 @@ class Replica:
     def insert(self, index: int, char: str):
         """Edición local; devuelve la operación para poder enviarla a otras réplicas."""
         op = self.seq.insert(index, char)
+        self.oplog.add(op)
         self._log("local", **describe(op), text=self.seq.text())
         return op
 
     def delete(self, index: int):
         op = self.seq.delete(index)
+        self.oplog.add(op)
         self._log("local", **describe(op), text=self.seq.text())
         return op
 
     def apply(self, ops) -> None:
         """Aplica operaciones que vienen de otra réplica."""
         for op in ops:
+            self.oplog.add(op)
             status = self.seq.apply(op)
             self._log(
                 "remote",
@@ -59,6 +64,14 @@ class Replica:
                 pending=len(self.seq.pending),
                 text=self.seq.text(),
             )
+
+    def vector(self) -> dict:
+        """Resumen de lo que esta réplica conoce: {origen: operaciones seguidas}."""
+        return self.oplog.vector()
+
+    def missing(self, vector: dict) -> list:
+        """Operaciones que esta réplica tiene y quien envió `vector` no."""
+        return self.oplog.missing(vector)
 
     def text(self) -> str:
         return self.seq.text()
