@@ -90,6 +90,8 @@ def main():
                         help="tras el reinicio, b edita antes de recuperar el estado de las demás")
     parser.add_argument("--wait", type=float, default=20, help="segundos esperando que b vuelva")
     parser.add_argument("--prediction", help="tu predicción; si no, se usa la del guion")
+    parser.add_argument("--trigger", default="ejecutado a mano por una persona",
+                        help="cómo se envió el kill -9 (queda en el registro)")
     args = parser.parse_args()
 
     mode = "restart" if args.restart else "norestart"
@@ -184,7 +186,7 @@ def main():
         "prediction": prediction,
         "configuration": {"max_restarts": opts["max_restarts"], "edita_antes_de_recuperar": args.edit_before_recovery,
                           "espera_max_s": args.wait, "sin_sincronizacion_de_fondo": True},
-        "fault trigger": f"kill -9 {pid_b} ejecutado a mano por una persona",
+        "fault trigger": f"kill -9 {pid_b}, {args.trigger}",
         "collected evidence": evidence,
         "observed result": {"textos_finales": final, "convergen": len(set(final.values())) == 1},
         "conclusion": None,  # se escribe después de comparar con la predicción

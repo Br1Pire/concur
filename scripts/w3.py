@@ -5,7 +5,7 @@ Uso, desde la raíz del repositorio:
 
 Cada cliente escribe en su réplica, siempre en el índice 0 (el punto más disputado),
 con caracteres únicos para poder comprobar que no se pierde ni se repite ninguno.
-Deja el registro del experimento en out/experiments/w3.json.
+Deja el registro del experimento en out/experiments/w3_<ops>ops.json.
 """
 import argparse
 import json
@@ -166,7 +166,7 @@ def main():
                                  "la variación entre ejecuciones; los clientes comparten proceso con el servidor "
                                  "de la sincronización (hilos de Python)",
     }
-    out = os.path.join(ROOT, "out", "experiments", "w3.json")
+    out = os.path.join(ROOT, "out", "experiments", f"w3_{args.ops}ops.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2)
