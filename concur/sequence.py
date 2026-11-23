@@ -20,6 +20,7 @@ class Sequence:
     def __init__(self, replica_id: str):
         self.replica_id = replica_id
         self.clock = 0  # reloj de Lamport: solo sube
+        self._last_seq = 0  # nº de la última operación propia, sin huecos
         self._items: list[Element] = []  # en orden de documento, con tombstones
         self._by_id: dict[OpId, Element] = {}  # para saber si un carácter ya llegó
         self._seen: set[OpId] = set()  # ids de operaciones ya aplicadas
@@ -36,7 +37,8 @@ class Sequence:
         # La operación guarda el id del vecino de la izquierda, no el índice.
         after = visible[index - 1].id if index > 0 else None
         self.clock += 1
-        op = Insert(OpId(self.clock, self.replica_id), after, char)
+        self._last_seq += 1
+        op = Insert(OpId(self.clock, self.replica_id), after, char, self._last_seq)
         self.apply(op)
         return op
 
@@ -47,7 +49,8 @@ class Sequence:
             raise IndexError(f"posición fuera de rango: {index}")
 
         self.clock += 1
-        op = Delete(OpId(self.clock, self.replica_id), visible[index].id)
+        self._last_seq += 1
+        op = Delete(OpId(self.clock, self.replica_id), visible[index].id, self._last_seq)
         self.apply(op)
         return op
 

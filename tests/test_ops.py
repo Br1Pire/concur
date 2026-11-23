@@ -13,7 +13,8 @@ def test_ids_with_same_values_are_equal_and_hashable():
 
 
 def test_insert_keeps_its_fields():
-    op = Insert(OpId(1, "a"), None, "x")
+    op = Insert(OpId(1, "a"), None, "x", 1)
     assert op.id == OpId(1, "a")
     assert op.after is None
     assert op.char == "x"
+    assert op.seq == 1

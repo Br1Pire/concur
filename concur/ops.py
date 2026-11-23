@@ -12,6 +12,10 @@ class OpId(NamedTuple):
     `counter` es un reloj de Lamport; `replica` desempata entre réplicas que usan
     el mismo contador. Las tuplas se comparan campo a campo, así que los ids
     quedan en un orden total igual en todas las réplicas.
+
+    El contador da saltos (se adelanta al recibir operaciones ajenas), así que
+    no sirve para saber si falta alguna operación: para eso está `seq` en la
+    operación.
     """
 
     counter: int
@@ -29,6 +33,7 @@ class Insert(NamedTuple):
     id: OpId
     after: Optional[OpId]
     char: str
+    seq: int  # nº de operación de su réplica de origen: 1, 2, 3... sin huecos
 
 
 class Delete(NamedTuple):
@@ -40,3 +45,4 @@ class Delete(NamedTuple):
 
     id: OpId
     target: OpId
+    seq: int
