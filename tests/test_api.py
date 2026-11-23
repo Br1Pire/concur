@@ -1,0 +1,81 @@
+"""La API HTTP completa, con réplicas reales detrás."""
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+from concur.http_api import make_server
+from concur.service import Service
+
+
+def call(base, method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method)
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return resp.status, json.load(resp)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+
+
+@pytest.fixture
+def api(ray_cluster):
+    service = Service(["a", "b"])  # sin sincronización de fondo: los tests la piden
+    server = make_server(service, port=0)  # puerto libre
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    yield lambda method, path, body=None: call(base, method, path, body)
+    server.shutdown()
+    server.server_close()
+    service.close()
+
+
+def test_lists_replicas_empty_and_online(api):
+    status, replicas = api("GET", "/replicas")
+    assert status == 200
+    assert [(r["name"], r["text"], r["online"]) for r in replicas] == [("a", "", True), ("b", "", True)]
+
+
+def test_insert_and_delete_change_the_text(api):
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "h"})
+    api("POST", "/replicas/a/insert", {"index": 1, "char": "i"})
+    status, state = api("POST", "/replicas/a/delete", {"index": 0})
+    assert status == 200 and state["text"] == "i"
+    assert api("GET", "/replicas/a")[1]["text"] == "i"
+    assert api("GET", "/replicas/b")[1]["text"] == ""  # cada réplica, su copia
+
+
+def test_sync_makes_replicas_equal(api):
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "x"})
+    api("POST", "/replicas/b/insert", {"index": 0, "char": "y"})
+    api("POST", "/sync")
+    texts = {api("GET", f"/replicas/{n}")[1]["text"] for n in "ab"}
+    assert len(texts) == 1
+    assert sorted(texts.pop()) == ["x", "y"]
+
+
+def test_offline_replica_edits_locally_and_catches_up_on_reconnect(api):
+    api("POST", "/replicas/a/offline")
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "x"})  # sigue editando
+    api("POST", "/replicas/b/insert", {"index": 0, "char": "y"})
+    api("POST", "/sync")
+    state_a = api("GET", "/replicas/a")[1]
+    assert state_a["online"] is False and state_a["text"] == "x"
+    assert api("GET", "/replicas/b")[1]["text"] == "y"  # la sincronización no la alcanza
+
+    status, state = api("POST", "/replicas/a/online")
+    assert status == 200 and state["online"] is True and state["received"] == 1
+    assert state["text"] == api("GET", "/replicas/b")[1]["text"]
+
+
+def test_errors_are_reported_with_the_right_status(api):
+    assert api("GET", "/replicas/zzz")[0] == 404
+    assert api("GET", "/nada")[0] == 404
+    assert api("POST", "/replicas/zzz/insert", {"index": 0, "char": "x"})[0] == 404
+    assert api("POST", "/replicas/a/insert", {"index": 5, "char": "x"})[0] == 400  # fuera de rango
+    assert api("POST", "/replicas/a/insert", {"index": 0, "char": "xy"})[0] == 400
+    assert api("POST", "/replicas/a/insert", {"index": 0})[0] == 400  # falta char
+    assert api("POST", "/replicas/a/delete", {"index": 0})[0] == 400  # documento vacío

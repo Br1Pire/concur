@@ -1,0 +1,78 @@
+"""Servicio: el conjunto de réplicas visto desde fuera.
+
+Es la única capa que habla con Ray para atender a la API. Lo que ofrece (estado,
+insertar, borrar, desconectar, reconectar, sincronizar) no menciona actores.
+"""
+
+import os
+import random
+import threading
+
+import ray
+
+from concur.registry import Registry
+from concur.replica import Replica
+from concur.sync import reconnect, sync_periodically, sync_round
+
+
+class NotFound(Exception):
+    """La réplica pedida no existe."""
+
+
+class Service:
+    def __init__(self, names, log_dir=None, sync_interval=None):
+        self.registry = Registry.remote()
+        self.replicas = {}
+        for name in names:
+            log_path = os.path.join(log_dir, f"{name}.jsonl") if log_dir else None
+            self.replicas[name] = Replica.remote(name, log_path)
+        ray.get([self.registry.register.remote(n, r) for n, r in self.replicas.items()])
+
+        self._rng = random.Random()
+        self._stop = threading.Event()
+        self._thread = None
+        if sync_interval:  # sincronización de fondo; sin intervalo, solo bajo petición
+            self._thread = threading.Thread(
+                target=sync_periodically, args=(self.registry, sync_interval, self._stop), daemon=True
+            )
+            self._thread.start()
+
+    def close(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join()
+        for replica in self.replicas.values():
+            ray.kill(replica)
+        ray.kill(self.registry)
+
+    def names(self):
+        return list(self.replicas)
+
+    def _get(self, name):
+        if name not in self.replicas:
+            raise NotFound(name)
+        return self.replicas[name]
+
+    def state(self, name) -> dict:
+        return ray.get(self._get(name).state.remote())
+
+    def insert(self, name, index: int, char: str) -> dict:
+        ray.get(self._get(name).insert.remote(index, char))
+        return self.state(name)
+
+    def delete(self, name, index: int) -> dict:
+        ray.get(self._get(name).delete.remote(index))
+        return self.state(name)
+
+    def go_offline(self, name) -> dict:
+        ray.get(self._get(name).set_online.remote(False))
+        return self.state(name)
+
+    def go_online(self, name) -> dict:
+        """Reconecta y pone al día; indica cuántas operaciones recibió."""
+        self._get(name)
+        received = reconnect(self.registry, name)
+        return {**self.state(name), "received": received}
+
+    def sync_now(self) -> None:
+        sync_round(self.registry, self._rng)

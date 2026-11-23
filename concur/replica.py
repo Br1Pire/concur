@@ -91,6 +91,16 @@ class Replica:
     def text(self) -> str:
         return self.seq.text()
 
+    def state(self) -> dict:
+        """Todo lo que hace falta para mostrar esta réplica."""
+        return {
+            "name": self.replica_id,
+            "online": self.online,
+            "text": self.seq.text(),
+            "vector": self.oplog.vector(),
+            "pending": len(self.seq.pending),
+        }
+
     def pid(self) -> int:
         return os.getpid()
 
