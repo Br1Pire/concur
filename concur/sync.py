@@ -55,3 +55,27 @@ def sync_periodically(registry, interval: float, stop: threading.Event, seed=Non
     while not stop.is_set():
         sync_round(registry, rng)
         stop.wait(interval)
+
+
+def reconnect(registry, name: str) -> int:
+    """Reconecta la réplica `name` y la pone al día con las demás ahora mismo.
+
+    Es el mismo intercambio por vector de siempre: lo que `name` hizo offline
+    sale hacia las demás y lo que se perdió llega a `name`. Devuelve cuántas
+    operaciones recibió.
+    """
+    members = ray.get(registry.members.remote())
+    me = members[name]
+    ray.get(me.set_online.remote(True))
+
+    received = 0
+    for other_name, other in members.items():
+        if other_name == name:
+            continue
+        try:
+            sent = sync_pair(me, other)
+        except RayActorError:
+            continue  # entrada obsoleta en el registro
+        if sent:  # None si la otra está desconectada
+            received += sent[0]
+    return received

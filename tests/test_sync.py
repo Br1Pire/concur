@@ -8,7 +8,7 @@ import ray
 
 from concur.registry import Registry
 from concur.replica import Replica
-from concur.sync import sync_pair, sync_periodically, sync_round
+from concur.sync import reconnect, sync_pair, sync_periodically, sync_round
 
 
 def start_cluster(names):
@@ -113,3 +113,30 @@ def test_offline_replica_drops_incoming_operations(ray_cluster):
     ray.get(a.apply.remote([op]))
     assert ray.get(a.text.remote()) == ""
     assert ray.get(a.vector.remote()) == {}  # no la registró: se la reclamará luego
+
+
+def test_reconnect_merges_edits_made_on_both_sides(ray_cluster):
+    registry, r = start_cluster(["a", "b", "c"])
+    base = [ray.get(r["a"].insert.remote(i, c)) for i, c in enumerate("hi")]
+    ray.get([r["b"].apply.remote(base), r["c"].apply.remote(base)])
+
+    # a se desconecta y escribe; mientras, b y c editan y se sincronizan entre ellas.
+    ray.get(r["a"].set_online.remote(False))
+    ray.get(r["a"].insert.remote(2, "A"))  # hiA
+    ray.get(r["b"].insert.remote(0, "B"))  # Bhi
+    ray.get(r["c"].delete.remote(0))  # i
+    sync_pair(r["b"], r["c"])
+    assert texts(r) == ["hiA", "Bi", "Bi"]  # divergen mientras a está offline
+
+    received = reconnect(registry, "a")
+    assert received == 2  # la B de b y el borrado de c
+    assert texts(r) == ["BiA"] * 3  # ninguna edición se pierde
+    vectors = ray.get([x.vector.remote() for x in r.values()])
+    assert vectors[0] == vectors[1] == vectors[2]
+
+
+def test_reconnect_with_nothing_to_catch_up_receives_nothing(ray_cluster):
+    registry, r = start_cluster(["a", "b"])
+    ray.get(r["a"].set_online.remote(False))
+    assert reconnect(registry, "a") == 0
+    assert ray.get(r["a"].is_online.remote()) is True
