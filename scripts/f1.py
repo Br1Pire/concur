@@ -137,8 +137,8 @@ def main():
     # ¿Qué sigue disponible? a y c editan y se sincronizan; el registro aún lista a b.
     ray.get(r["a"].insert.remote(0, "X"))
     ray.get(r["c"].insert.remote(0, "Y"))
-    round_result = sync_round(registry, rng)
-    evidence["ronda_durante_el_fallo"] = [[x, y, s] for x, y, s in round_result]
+    # Solo entre ellas: una ronda de gossip tocaría a b y la recuperaría antes de medirla.
+    evidence["sync_a_c_durante_el_fallo"] = sync_pair(r["a"], r["c"])
     evidence["miembros_en_registro"] = sorted(ray.get(registry.members.remote()))
 
     # ¿Vuelve b?
@@ -169,6 +169,9 @@ def main():
             ray.get(r["b"].insert.remote(0, "Q"))
             evidence["rondas_hasta_igualar_tras_Q"] = rounds_until_equal(registry, alive, rng)
     else:
+        # b sigue caída: el registro la lista y las rondas anotan el fallo sin caerse.
+        round_result = sync_round(registry, rng)
+        evidence["ronda_con_b_caida"] = [[x, y, s] for x, y, s in round_result]
         evidence["rondas_hasta_igualar"] = rounds_until_equal(registry, alive, rng)
 
     final = texts(alive)
