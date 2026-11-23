@@ -1,5 +1,6 @@
 """API HTTP del editor. Solo traduce peticiones a llamadas de `Service`.
 
+    GET  /                              la página web (web/index.html)
     GET  /replicas                      estado de todas las réplicas
     GET  /replicas/<nombre>             estado de una
     POST /replicas/<nombre>/insert      {"index": 0, "char": "x"}
@@ -10,9 +11,12 @@
 """
 
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from concur.service import NotFound, Service
+
+PAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "index.html")
 
 
 def field(body: dict, key: str):
@@ -58,6 +62,10 @@ def make_handler(service: Service):
 
         def _handle(self, method):
             parts = [p for p in self.path.split("?")[0].split("/") if p]
+            if method == "GET" and not parts:
+                with open(PAGE, "rb") as f:
+                    self._send(200, f.read(), "text/html; charset=utf-8")
+                return
             try:
                 body = {}
                 length = int(self.headers.get("Content-Length") or 0)
@@ -71,8 +79,11 @@ def make_handler(service: Service):
             except (ValueError, TypeError, IndexError) as e:
                 status, data = 400, {"error": str(e)}
             payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            self._send(status, payload, "application/json; charset=utf-8")
+
+        def _send(self, status, payload: bytes, content_type: str):
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)

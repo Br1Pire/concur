@@ -27,7 +27,11 @@ def api(ray_cluster):
     server = make_server(service, port=0)  # puerto libre
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
-    yield lambda method, path, body=None: call(base, method, path, body)
+    def request(method, path, body=None):
+        return call(base, method, path, body)
+
+    request.base = base
+    yield request
     server.shutdown()
     server.server_close()
     service.close()
@@ -79,3 +83,11 @@ def test_errors_are_reported_with_the_right_status(api):
     assert api("POST", "/replicas/a/insert", {"index": 0, "char": "xy"})[0] == 400
     assert api("POST", "/replicas/a/insert", {"index": 0})[0] == 400  # falta char
     assert api("POST", "/replicas/a/delete", {"index": 0})[0] == 400  # documento vacío
+
+
+def test_serves_the_web_page(api):
+    with urllib.request.urlopen(api.base + "/") as resp:
+        assert resp.status == 200
+        assert resp.headers["Content-Type"].startswith("text/html")
+        page = resp.read().decode("utf-8")
+    assert "Concur" in page and "/replicas" in page
