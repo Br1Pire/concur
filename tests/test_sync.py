@@ -1,9 +1,26 @@
 """Integración: dos réplicas en procesos distintos sincronizadas por vector."""
 
+import random
+import threading
+import time
+
 import ray
 
+from concur.registry import Registry
 from concur.replica import Replica
-from concur.sync import sync_pair
+from concur.sync import sync_pair, sync_periodically, sync_round
+
+
+def start_cluster(names):
+    """Réplicas registradas en un registro, listas para sincronizarse."""
+    registry = Registry.remote()
+    replicas = {n: Replica.remote(n) for n in names}
+    ray.get([registry.register.remote(n, r) for n, r in replicas.items()])
+    return registry, replicas
+
+
+def texts(replicas):
+    return ray.get([r.text.remote() for r in replicas.values()])
 
 
 def test_two_replicas_converge_after_sync(ray_cluster):
@@ -36,3 +53,41 @@ def test_sync_repairs_an_operation_that_arrived_alone(ray_cluster):
     sync_pair(a, b)
     assert ray.get(b.text.remote()) == "abc"
     assert ray.get(b.vector.remote()) == {"a": 3}
+
+
+def test_gossip_rounds_spread_an_edit_to_everyone(ray_cluster):
+    registry, replicas = start_cluster(["a", "b", "c", "d"])
+    for i, c in enumerate("hi"):
+        ray.get(replicas["a"].insert.remote(i, c))
+
+    rng = random.Random(0)
+    for rounds in range(1, 21):
+        sync_round(registry, rng)
+        if texts(replicas) == ["hi"] * 4:
+            break
+    assert texts(replicas) == ["hi"] * 4, "no convergieron en 20 rondas"
+
+
+def test_periodic_sync_runs_in_the_background(ray_cluster):
+    registry, replicas = start_cluster(["a", "b", "c"])
+    stop = threading.Event()
+    thread = threading.Thread(target=sync_periodically, args=(registry, 0.1, stop, 0))
+    thread.start()
+    try:
+        for i, c in enumerate("ok"):
+            ray.get(replicas["a"].insert.remote(i, c))
+        deadline = time.time() + 15
+        while texts(replicas) != ["ok"] * 3 and time.time() < deadline:
+            time.sleep(0.1)
+        assert texts(replicas) == ["ok"] * 3
+    finally:
+        stop.set()
+        thread.join()
+
+
+def test_round_survives_a_dead_replica_still_in_the_registry(ray_cluster):
+    registry, replicas = start_cluster(["a", "b", "c"])
+    ray.kill(replicas["c"])  # el registro no se entera: sigue listándola
+
+    results = sync_round(registry, random.Random(0))  # no debe lanzar excepción
+    assert any(sent is None for _, _, sent in results)
