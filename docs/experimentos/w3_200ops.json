@@ -1,0 +1,57 @@
+{
+  "scenario": "W3: hot key, tres clientes escribiendo a la vez en el índice 0 del mismo documento",
+  "workload": "3 réplicas, 1 cliente por réplica, 200 inserciones por cliente, en bucle cerrado, siempre en el índice 0, con sincronización de fondo",
+  "claim under test": "bajo escritura concurrente en el mismo sitio, el sistema sigue aceptando ediciones, converge y no pierde ni repite ninguna",
+  "prediction": "Las tres réplicas aceptan ediciones durante toda la carga sin bloquearse entre sí. Al terminar convergen. No se pierde ni se repite ningún carácter y cada cliente conserva su orden (invertido, porque siempre escribe en el índice 0). La latencia mediana de una edición es de unos pocos milisegundos (hipótesis: p50 < 20 ms) y p99 es varias veces mayor. La latencia crece a lo largo de la carga porque el coste depende del tamaño del documento. Tras la última edición, las réplicas convergen en pocos intervalos de sincronización (hipótesis: menos de 3 s con un intervalo de 0,2 s).",
+  "configuration": {
+    "replicas": [
+      "a",
+      "b",
+      "c"
+    ],
+    "ediciones_por_cliente": 200,
+    "intervalo_sincronizacion_s": 0.2,
+    "log_a_disco": false,
+    "equipo": "una sola máquina, sin red real"
+  },
+  "fault trigger": "ninguno (carga sin fallos)",
+  "collected evidence": {
+    "ediciones_aceptadas": 600,
+    "errores": [],
+    "duracion_carga_s": 0.547,
+    "throughput_ediciones_por_s": 1097.3,
+    "latencia_ms": {
+      "n": 600,
+      "p50": 2.5,
+      "p95": 4.21,
+      "p99": 5.78,
+      "max": 14.08,
+      "media": 2.67
+    },
+    "latencia_ms_primer_10_pct": {
+      "n": 60,
+      "p50": 2.74,
+      "p95": 4.78,
+      "p99": 5.67,
+      "max": 5.67,
+      "media": 2.78
+    },
+    "latencia_ms_ultimo_10_pct": {
+      "n": 60,
+      "p50": 2.37,
+      "p95": 4.04,
+      "p99": 6.58,
+      "max": 6.58,
+      "media": 2.54
+    },
+    "convergencia_tras_ultima_edicion_s": 0.272,
+    "longitud_final": 600
+  },
+  "observed result": {
+    "convergen": true,
+    "sin_perdidas_ni_repetidos": true,
+    "orden_propio_conservado": true
+  },
+  "conclusion": "Se cumple lo central. 600 ediciones sin errores, throughput ~1100 ediciones/s, p50=2,5 ms (< 20 ms predicho), convergencia 0,27 s tras la última edición (< 3 s predicho) e invariantes 3/3. No se cumple 'p99 varias veces mayor que p50' con esta carga (2,3x). No se observa crecimiento de la latencia entre el primer y el último 10 % (p50 2,74 -> 2,37 ms).",
+  "remaining uncertainty": "una sola máquina y una sola ejecución: sin red real, sin repetir para medir la variación entre ejecuciones; los clientes comparten proceso con el servidor de la sincronización (hilos de Python)"
+}

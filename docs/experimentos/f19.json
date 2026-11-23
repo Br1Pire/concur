@@ -1,0 +1,147 @@
+{
+  "scenario": "F19: actualizaciones desconectadas entregadas en órdenes distintos, con duplicados",
+  "workload": "3 réplicas parten de 'ab'; a escribe ABC, b escribe xyz (mismo sitio), c borra 'a' y escribe 123",
+  "claim under test": "la convergencia no depende del orden ni de los duplicados, y los invariantes de la aplicación se mantienen",
+  "prediction": "En todas las pruebas las tres réplicas convergen al mismo texto y al mismo vector, aunque el orden de entrega y los duplicados cambien. Además: ningún carácter insertado y no borrado se pierde ni se repite, lo borrado no aparece, y lo que escribe cada réplica conserva su orden y queda contiguo (no se entrelaza con lo de otra).",
+  "configuration": {
+    "replicas": [
+      "a",
+      "b",
+      "c"
+    ],
+    "pruebas": 5,
+    "semilla_inicial": 0,
+    "entrega": "barajada, en lotes de 1 a 4, duplicados ~50 %"
+  },
+  "fault trigger": "las tres réplicas offline durante las ediciones; se reconectan y se les entregan las operaciones a mano",
+  "collected evidence": {
+    "pruebas": [
+      {
+        "trial": 0,
+        "seed": 0,
+        "antes": [
+          "aABCb",
+          "axyzb",
+          "b123"
+        ],
+        "texto_final": [
+          "xyzABCb123",
+          "xyzABCb123",
+          "xyzABCb123"
+        ],
+        "duplicados_entregados": 13,
+        "resultado": {
+          "converge_texto": true,
+          "converge_vector": true,
+          "sin_perdidas_ni_repetidos": true,
+          "borrado_ausente": true,
+          "orden_propio_conservado": true,
+          "sin_entrelazado": true
+        }
+      },
+      {
+        "trial": 1,
+        "seed": 1,
+        "antes": [
+          "aABCb",
+          "axyzb",
+          "b123"
+        ],
+        "texto_final": [
+          "xyzABCb123",
+          "xyzABCb123",
+          "xyzABCb123"
+        ],
+        "duplicados_entregados": 10,
+        "resultado": {
+          "converge_texto": true,
+          "converge_vector": true,
+          "sin_perdidas_ni_repetidos": true,
+          "borrado_ausente": true,
+          "orden_propio_conservado": true,
+          "sin_entrelazado": true
+        }
+      },
+      {
+        "trial": 2,
+        "seed": 2,
+        "antes": [
+          "aABCb",
+          "axyzb",
+          "b123"
+        ],
+        "texto_final": [
+          "xyzABCb123",
+          "xyzABCb123",
+          "xyzABCb123"
+        ],
+        "duplicados_entregados": 10,
+        "resultado": {
+          "converge_texto": true,
+          "converge_vector": true,
+          "sin_perdidas_ni_repetidos": true,
+          "borrado_ausente": true,
+          "orden_propio_conservado": true,
+          "sin_entrelazado": true
+        }
+      },
+      {
+        "trial": 3,
+        "seed": 3,
+        "antes": [
+          "aABCb",
+          "axyzb",
+          "b123"
+        ],
+        "texto_final": [
+          "xyzABCb123",
+          "xyzABCb123",
+          "xyzABCb123"
+        ],
+        "duplicados_entregados": 10,
+        "resultado": {
+          "converge_texto": true,
+          "converge_vector": true,
+          "sin_perdidas_ni_repetidos": true,
+          "borrado_ausente": true,
+          "orden_propio_conservado": true,
+          "sin_entrelazado": true
+        }
+      },
+      {
+        "trial": 4,
+        "seed": 4,
+        "antes": [
+          "aABCb",
+          "axyzb",
+          "b123"
+        ],
+        "texto_final": [
+          "xyzABCb123",
+          "xyzABCb123",
+          "xyzABCb123"
+        ],
+        "duplicados_entregados": 14,
+        "resultado": {
+          "converge_texto": true,
+          "converge_vector": true,
+          "sin_perdidas_ni_repetidos": true,
+          "borrado_ausente": true,
+          "orden_propio_conservado": true,
+          "sin_entrelazado": true
+        }
+      }
+    ],
+    "logs": "out/logs/f19/"
+  },
+  "observed result": {
+    "converge_texto": "5/5",
+    "converge_vector": "5/5",
+    "sin_perdidas_ni_repetidos": "5/5",
+    "borrado_ausente": "5/5",
+    "orden_propio_conservado": "5/5",
+    "sin_entrelazado": "5/5"
+  },
+  "conclusion": "Se cumple la predicción en todas las pruebas.",
+  "remaining uncertainty": "Solo 3 réplicas y ediciones de texto simples; sin fallos de proceso; la entrega la fuerza el guion, no una red real."
+}

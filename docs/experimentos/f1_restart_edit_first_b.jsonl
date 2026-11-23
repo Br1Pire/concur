@@ -1,0 +1,16 @@
+{"ts": 1795457808.280709, "replica": "b", "pid": 1807, "event": "start"}
+{"ts": 1795457808.31426, "replica": "b", "pid": 1807, "event": "remote", "kind": "insert", "op": "1@a", "seq": 1, "after": null, "char": "h", "status": "applied", "pending": 0, "text": "h"}
+{"ts": 1795457808.314618, "replica": "b", "pid": 1807, "event": "remote", "kind": "insert", "op": "2@a", "seq": 2, "after": "1@a", "char": "o", "status": "applied", "pending": 0, "text": "ho"}
+{"ts": 1795457808.314928, "replica": "b", "pid": 1807, "event": "remote", "kind": "insert", "op": "3@a", "seq": 3, "after": "2@a", "char": "l", "status": "applied", "pending": 0, "text": "hol"}
+{"ts": 1795457808.315205, "replica": "b", "pid": 1807, "event": "remote", "kind": "insert", "op": "4@a", "seq": 4, "after": "3@a", "char": "a", "status": "applied", "pending": 0, "text": "hola"}
+{"ts": 1795457808.34522, "replica": "b", "pid": 1807, "event": "local", "kind": "insert", "op": "5@b", "seq": 1, "after": "4@a", "char": "B", "text": "holaB"}
+{"ts": 1795457808.377563, "replica": "b", "pid": 1807, "event": "local", "kind": "insert", "op": "6@b", "seq": 2, "after": "5@b", "char": "!", "text": "holaB!"}
+{"ts": 1795457809.82728, "replica": "b", "pid": 1990, "event": "start"}
+{"ts": 1795457810.207203, "replica": "b", "pid": 1990, "event": "local", "kind": "insert", "op": "1@b", "seq": 1, "after": null, "char": "Q", "text": "Q"}
+{"ts": 1795457810.224324, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "1@a", "seq": 1, "after": null, "char": "h", "status": "applied", "pending": 0, "text": "Qh"}
+{"ts": 1795457810.224627, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "2@a", "seq": 2, "after": "1@a", "char": "o", "status": "applied", "pending": 0, "text": "Qho"}
+{"ts": 1795457810.224857, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "3@a", "seq": 3, "after": "2@a", "char": "l", "status": "applied", "pending": 0, "text": "Qhol"}
+{"ts": 1795457810.22507, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "4@a", "seq": 4, "after": "3@a", "char": "a", "status": "applied", "pending": 0, "text": "Qhola"}
+{"ts": 1795457810.22534, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "6@a", "seq": 5, "after": null, "char": "A", "status": "applied", "pending": 0, "text": "AQhola"}
+{"ts": 1795457810.225554, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "7@a", "seq": 6, "after": null, "char": "X", "status": "applied", "pending": 0, "text": "XAQhola"}
+{"ts": 1795457810.225801, "replica": "b", "pid": 1990, "event": "remote", "kind": "insert", "op": "7@c", "seq": 1, "after": null, "char": "Y", "status": "applied", "pending": 0, "text": "YXAQhola"}

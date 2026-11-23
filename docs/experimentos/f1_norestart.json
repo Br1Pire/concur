@@ -1,0 +1,89 @@
+{
+  "scenario": "F1: crash abrupto de una réplica (kill -9 al proceso de b)",
+  "workload": "a, b y c parten de 'hola'; b escribe 'B' (sincronizada) y '!' (sin sincronizar); a escribe 'A' y la sincroniza solo con c",
+  "claim under test": "las demás réplicas siguen disponibles y convergen; se pierde solo lo que nadie más tenía; con reinicio, la réplica recupera el estado de las demás",
+  "prediction": "Tras el kill, las llamadas a b fallan enseguida (en menos de 1 s) y nunca vuelven a funcionar. a y c siguen disponibles: editan y se sincronizan entre ellas. El registro sigue listando a b y las rondas de sincronización anotan el fallo con b sin caerse. El '!' de b, que solo b conocía, se pierde para siempre; la 'B' sobrevive porque a y c la tienen. a y c acaban con 'AholaB' más sus ediciones nuevas.",
+  "configuration": {
+    "max_restarts": 0,
+    "edita_antes_de_recuperar": false,
+    "espera_max_s": 20,
+    "sin_sincronizacion_de_fondo": true
+  },
+  "fault trigger": "kill -9 855, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
+  "collected evidence": {
+    "texto_antes": {
+      "a": "AholaB",
+      "b": "holaB!",
+      "c": "AholaB"
+    },
+    "pid_b_antes": 855,
+    "deteccion_s": 0.002,
+    "primer_error": "ActorDiedError",
+    "sync_a_c_durante_el_fallo": [
+      1,
+      1
+    ],
+    "miembros_en_registro": [
+      "a",
+      "b",
+      "c"
+    ],
+    "linea_de_tiempo": [
+      {
+        "t": 0.002,
+        "resultado": "ActorDiedError"
+      }
+    ],
+    "recuperacion_s": null,
+    "ronda_con_b_caida": [
+      [
+        "a",
+        "c",
+        [
+          0,
+          0
+        ]
+      ],
+      [
+        "b",
+        "c",
+        null
+      ],
+      [
+        "c",
+        "a",
+        [
+          0,
+          0
+        ]
+      ]
+    ],
+    "rondas_hasta_igualar": 1,
+    "texto_final": {
+      "a": "YXAholaB",
+      "c": "YXAholaB"
+    },
+    "vectores_finales": {
+      "a": {
+        "a": 6,
+        "b": 1,
+        "c": 1
+      },
+      "c": {
+        "a": 6,
+        "b": 1,
+        "c": 1
+      }
+    },
+    "logs": "no se conservan; se regeneran ejecutando el guion"
+  },
+  "observed result": {
+    "textos_finales": {
+      "a": "YXAholaB",
+      "c": "YXAholaB"
+    },
+    "convergen": true
+  },
+  "conclusion": "Se cumple la predicción. La caída se detecta al instante (ActorDiedError a los 2 ms) y b no vuelve. a y c siguen disponibles: editan, se sincronizan y convergen en una ronda. El registro sigue listando a b y la ronda de gossip anota el fallo con b (None) sin caerse. Se pierde el '!' (solo b lo conocía); la 'B' sobrevive porque a y c la tenían. Hallazgo: el registro no distingue una réplica muerta de una viva.",
+  "remaining uncertainty": "un solo crash, 3 réplicas, sin sincronización de fondo, un único instante de fallo respecto al ciclo de sincronización"
+}
