@@ -38,10 +38,11 @@ PREDICTION_NO_RESTART = (
 )
 PREDICTION_RESTART = (
     "Ray reinicia a b en pocos segundos y sus llamadas vuelven a funcionar con otro PID. b vuelve "
-    "VACÍA (se vuelve a ejecutar el constructor). Por anti-entropía recupera de a y c todo lo que "
-    "ellas tienen, pero el '!' se pierde. Hipótesis de riesgo: b reinicia su numeración de operaciones "
-    "desde 1 aunque los demás ya conocen operaciones suyas con esos números, así que lo que b "
-    "escriba después del reinicio puede no propagarse y las réplicas podrían no converger."
+    "VACÍA (se vuelve a ejecutar el constructor) y con una identidad de autor nueva. Por "
+    "anti-entropía recupera de a y c todo lo que ellas tienen, incluida su 'B' (que conserva la "
+    "identidad del arranque anterior), pero no el '!', que solo existía en su memoria. Lo que b "
+    "escriba después del reinicio, antes o después de recuperarse, llega a las demás: las tres "
+    "réplicas convergen, y sus vectores tienen dos entradas para b, una por arranque."
 )
 
 
