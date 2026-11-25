@@ -52,7 +52,8 @@ def test_sync_repairs_an_operation_that_arrived_alone(ray_cluster):
 
     sync_pair(a, b)
     assert ray.get(b.text.remote()) == "abc"
-    assert ray.get(b.vector.remote()) == {"a": 3}
+    a_id = ray.get(a.state.remote())["id"]  # la identidad de autor lleva un sufijo único
+    assert ray.get(b.vector.remote()) == {a_id: 3}
 
 
 def test_gossip_rounds_spread_an_edit_to_everyone(ray_cluster):
@@ -140,3 +141,20 @@ def test_reconnect_with_nothing_to_catch_up_receives_nothing(ray_cluster):
     ray.get(r["a"].set_online.remote(False))
     assert reconnect(registry, "a") == 0
     assert ray.get(r["a"].is_online.remote()) is True
+
+
+def test_a_replica_that_starts_again_does_not_reuse_operation_numbers(ray_cluster):
+    """Regresión del hallazgo de F1: un nuevo arranque con el mismo nombre es otro autor."""
+    a, b_before = Replica.remote("a"), Replica.remote("b")
+    ray.get(b_before.insert.remote(0, "B"))  # seq 1 del primer arranque de b
+    sync_pair(a, b_before)
+
+    b_after = Replica.remote("b")  # mismo nombre, otro arranque: llega vacía
+    assert ray.get(b_after.state.remote())["id"] != ray.get(b_before.state.remote())["id"]
+    sync_pair(a, b_after)  # recupera la B de las demás
+    ray.get(b_after.insert.remote(0, "Q"))  # antes recibía seq 1 y se perdía
+    sync_pair(a, b_after)
+
+    text_a, text_b = ray.get([a.text.remote(), b_after.text.remote()])
+    assert text_a == text_b
+    assert sorted(text_a) == ["B", "Q"]

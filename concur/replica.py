@@ -8,6 +8,7 @@ vive en `concur.sequence`.
 import json
 import os
 import time
+import uuid
 
 import ray
 
@@ -29,9 +30,15 @@ def describe(op: Insert | Delete) -> dict:
 
 @ray.remote
 class Replica:
-    def __init__(self, replica_id: str, log_path: str | None = None):
-        self.replica_id = replica_id
-        self.seq = Sequence(replica_id)
+    def __init__(self, name: str, log_path: str | None = None):
+        # `name` es la dirección estable ("b"). La identidad de autor es otra cosa y es
+        # única por arranque: si esta réplica se reinicia o se abre en otro dispositivo,
+        # es un autor nuevo y su numeración de operaciones (seq) nunca choca con la de
+        # una vida anterior. Con el nombre como identidad, el vector de versiones daría
+        # por sincronizadas operaciones distintas (ver docs/EXPERIMENTOS.md).
+        self.name = name
+        self.replica_id = f"{name}-{uuid.uuid4().hex[:8]}"
+        self.seq = Sequence(self.replica_id)
         self.oplog = OpLog()  # todas las operaciones conocidas, para sincronizar
         self.online = True  # offline: edita en local pero no envía ni recibe
         self._log_file = None
@@ -94,7 +101,8 @@ class Replica:
     def state(self) -> dict:
         """Todo lo que hace falta para mostrar esta réplica."""
         return {
-            "name": self.replica_id,
+            "name": self.name,
+            "id": self.replica_id,
             "online": self.online,
             "text": self.seq.text(),
             "vector": self.oplog.vector(),
@@ -110,7 +118,8 @@ class Replica:
             return
         record = {
             "ts": round(time.time(), 6),
-            "replica": self.replica_id,
+            "replica": self.name,
+            "id": self.replica_id,
             "pid": os.getpid(),
             "event": event,
             **fields,
