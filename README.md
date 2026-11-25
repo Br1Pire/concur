@@ -20,10 +20,6 @@ En construcción. Fase 1: prototipo sobre Ray Core.
 - Linux (probado en Ubuntu 24.04 sobre WSL2).
 - Python 3.12 con el módulo `venv` (`sudo apt install python3.12-venv`).
 
-## Declaración de uso de herramientas
-
-Ver [AI_DISCLOSURE.yml](AI_DISCLOSURE.yml).
-
 ## Instalación
 
 Desde la raíz del repositorio:
