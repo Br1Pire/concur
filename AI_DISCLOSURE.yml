@@ -1,0 +1,22 @@
+# Declaración de uso de IA, exigida por el curso (Sistemas Distribuidos 2026, MatCom).
+#
+# Se usó un asistente de programación durante todo el proyecto. Escribió gran parte del
+# código, de los tests y de la documentación a partir de las indicaciones del autor, que
+# dirigió el trabajo por etapas y es responsable de que sea correcto y de poder explicarlo
+# y modificarlo en la defensa. Las decisiones de diseño se plantearon con alternativas.
+
+ai_use:
+  used: true
+  tools:
+    - Claude Code
+  activities:
+    - architecture discussion
+    - implementation
+    - debugging
+    - test generation
+    - experiment design
+    - documentation
+  verification:
+    - public tests
+    - fault/workload campaign
+    - mutation checks (breaking a mechanism on purpose to confirm the tests detect it)
