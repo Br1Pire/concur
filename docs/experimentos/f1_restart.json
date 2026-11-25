@@ -2,22 +2,22 @@
   "scenario": "F1: crash abrupto de una réplica (kill -9 al proceso de b)",
   "workload": "a, b y c parten de 'hola'; b escribe 'B' (sincronizada) y '!' (sin sincronizar); a escribe 'A' y la sincroniza solo con c",
   "claim under test": "las demás réplicas siguen disponibles y convergen; se pierde solo lo que nadie más tenía; con reinicio, la réplica recupera el estado de las demás",
-  "prediction": "Ray reinicia a b en pocos segundos y sus llamadas vuelven a funcionar con otro PID. b vuelve VACÍA (se vuelve a ejecutar el constructor). Por anti-entropía recupera de a y c todo lo que ellas tienen, pero el '!' se pierde. Hipótesis de riesgo: b reinicia su numeración de operaciones desde 1 aunque los demás ya conocen operaciones suyas con esos números, así que lo que b escriba después del reinicio puede no propagarse y las réplicas podrían no converger.",
+  "prediction": "Ray reinicia a b en pocos segundos y sus llamadas vuelven a funcionar con otro PID. b vuelve VACÍA (se vuelve a ejecutar el constructor) y con una identidad de autor nueva. Por anti-entropía recupera de a y c todo lo que ellas tienen, incluida su 'B' (que conserva la identidad del arranque anterior), pero no el '!', que solo existía en su memoria. Lo que b escriba después del reinicio, antes o después de recuperarse, llega a las demás: las tres réplicas convergen, y sus vectores tienen dos entradas para b, una por arranque.",
   "configuration": {
     "max_restarts": 1,
     "edita_antes_de_recuperar": false,
     "espera_max_s": 20,
     "sin_sincronizacion_de_fondo": true
   },
-  "fault trigger": "kill -9 1317, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
+  "fault trigger": "kill -9 893, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
   "collected evidence": {
     "texto_antes": {
       "a": "AholaB",
       "b": "holaB!",
       "c": "AholaB"
     },
-    "pid_b_antes": 1317,
-    "deteccion_s": 1.618,
+    "pid_b_antes": 893,
+    "deteccion_s": 1.997,
     "primer_error": "ActorUnavailableError",
     "sync_a_c_durante_el_fallo": [
       1,
@@ -30,54 +30,57 @@
     ],
     "linea_de_tiempo": [
       {
-        "t": 1.618,
+        "t": 1.997,
         "resultado": "ActorUnavailableError"
       },
       {
-        "t": 1.636,
+        "t": 2.039,
         "resultado": "ok"
       }
     ],
-    "recuperacion_s": 1.636,
+    "recuperacion_s": 2.039,
     "b_tras_reinicio": {
-      "pid": 1499,
+      "pid": 1076,
       "texto": "",
       "vector": {}
     },
     "rondas_hasta_igualar": 1,
-    "rondas_hasta_igualar_tras_Q": null,
+    "rondas_hasta_igualar_tras_Q": 2,
     "texto_final": {
-      "a": "YXAholaB",
+      "a": "QYXAholaB",
       "b": "QYXAholaB",
-      "c": "YXAholaB"
+      "c": "QYXAholaB"
     },
     "vectores_finales": {
       "a": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-ed4ea0c5": 6,
+        "b-598c7385": 1,
+        "c-944ad9d1": 1,
+        "b-d84698b5": 1
       },
       "b": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-ed4ea0c5": 6,
+        "b-598c7385": 1,
+        "c-944ad9d1": 1,
+        "b-d84698b5": 1
       },
       "c": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-ed4ea0c5": 6,
+        "b-598c7385": 1,
+        "c-944ad9d1": 1,
+        "b-d84698b5": 1
       }
     },
     "logs": "docs/experimentos/f1_restart_b.jsonl (log de b, con los dos arranques)"
   },
   "observed result": {
     "textos_finales": {
-      "a": "YXAholaB",
+      "a": "QYXAholaB",
       "b": "QYXAholaB",
-      "c": "YXAholaB"
+      "c": "QYXAholaB"
     },
-    "convergen": false
+    "convergen": true
   },
-  "conclusion": "Se cumple la predicción, incluida la hipótesis de riesgo. Ray reinicia a b en unos 1,6 s con otro PID y b vuelve vacía (texto '' y vector {}). Por anti-entropía recupera todo lo que a y c tenían, incluida su propia 'B', pero no el '!'. Hallazgo grave: lo que b escribe después ('Q') recibe seq=1, número que ya usó su 'B'. El OpLog de b lo descarta como repetido, no se propaga, y los vectores de las tres réplicas quedan IGUALES mientras los textos difieren (b='QYXAholaB', a y c='YXAholaB'). El protocolo cree que están sincronizadas y no lo están. Es una desviación del prototipo respecto a la garantía G7 del contrato. Además, con reinicio el primer error tarda 1,6 s y es ActorUnavailableError, no ActorDiedError (con reinicio la llamada espera mientras Ray decide).",
+  "conclusion": "Se cumple la predicción (escrita tras dar a cada arranque su propia identidad de autor). Ray reinicia a b en ~2 s con otro PID; b vuelve vacía (texto '' y vector {}) y con identidad nueva. Recupera por anti-entropía todo lo de a y c, incluida su 'B', pero no el '!'. La 'Q' que escribe después llega a las tres réplicas en 2 rondas y convergen ('QYXAholaB'). Los vectores tienen dos entradas para b, una por arranque. Con la versión anterior (identidad = nombre) esta misma prueba terminaba con vectores iguales y textos distintos: ver docs/experimentos/antes_del_arreglo/f1_restart.json.",
   "remaining uncertainty": "un solo crash, 3 réplicas, sin sincronización de fondo, un único instante de fallo respecto al ciclo de sincronización"
 }

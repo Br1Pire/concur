@@ -18,33 +18,33 @@
   "collected evidence": {
     "ediciones_aceptadas": 3000,
     "errores": [],
-    "duracion_carga_s": 2.91,
-    "throughput_ediciones_por_s": 1031.0,
+    "duracion_carga_s": 3.055,
+    "throughput_ediciones_por_s": 982.1,
     "latencia_ms": {
       "n": 3000,
-      "p50": 2.3,
-      "p95": 4.01,
-      "p99": 16.97,
-      "max": 79.5,
-      "media": 2.88
+      "p50": 2.47,
+      "p95": 3.97,
+      "p99": 18.84,
+      "max": 78.99,
+      "media": 3.04
     },
     "latencia_ms_primer_10_pct": {
       "n": 300,
-      "p50": 2.04,
-      "p95": 3.13,
-      "p99": 5.22,
-      "max": 5.78,
-      "media": 2.13
+      "p50": 2.19,
+      "p95": 3.57,
+      "p99": 5.94,
+      "max": 7.1,
+      "media": 2.39
     },
     "latencia_ms_ultimo_10_pct": {
       "n": 300,
-      "p50": 2.31,
-      "p95": 3.79,
-      "p99": 58.57,
-      "max": 79.5,
-      "media": 3.33
+      "p50": 2.64,
+      "p95": 4.27,
+      "p99": 46.35,
+      "max": 78.99,
+      "media": 3.65
     },
-    "convergencia_tras_ultima_edicion_s": 0.285,
+    "convergencia_tras_ultima_edicion_s": 0.196,
     "longitud_final": 3000
   },
   "observed result": {
@@ -52,6 +52,6 @@
     "sin_perdidas_ni_repetidos": true,
     "orden_propio_conservado": true
   },
-  "conclusion": "Se cumple lo central con 3000 ediciones: 0 errores, ~1030 ediciones/s, p50=2,3 ms, convergencia 0,29 s, invariantes 3/3. La cola sí se abre: p99=17 ms (7,4x el p50) y máximo 79,5 ms, concentrados en el último 10 % (p99=58,6 ms). El p50 casi no cambia (2,04 -> 2,31 ms, +13 %). La predicción 'la latencia crece porque el coste depende del tamaño del documento' queda NO demostrada: el crecimiento está en la cola y no se puede atribuir al tamaño sin repetir (puede ser pausas de Python o la sincronización de fondo).",
+  "conclusion": "Se cumple lo central con 3000 ediciones: 0 errores, ~980 ediciones/s, p50=2,5 ms, convergencia 0,20 s, invariantes 3/3. La cola se abre: p99=18,8 ms (7,6x el p50) y máximo 79 ms, concentrados en el último 10 % (p99=46 ms); el p50 sube poco (2,19 -> 2,64 ms). El mismo patrón apareció en una ejecución anterior (p99 del último 10 % = 58,6 ms), así que se repite, pero la predicción 'la latencia crece porque el coste depende del tamaño del documento' sigue NO demostrada: el crecimiento está en la cola y podría deberse a pausas de Python o a la sincronización de fondo.",
   "remaining uncertainty": "una sola máquina y una sola ejecución: sin red real, sin repetir para medir la variación entre ejecuciones; los clientes comparten proceso con el servidor de la sincronización (hilos de Python)"
 }

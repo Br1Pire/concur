@@ -18,33 +18,33 @@
   "collected evidence": {
     "ediciones_aceptadas": 600,
     "errores": [],
-    "duracion_carga_s": 0.547,
-    "throughput_ediciones_por_s": 1097.3,
+    "duracion_carga_s": 0.491,
+    "throughput_ediciones_por_s": 1221.7,
     "latencia_ms": {
       "n": 600,
-      "p50": 2.5,
-      "p95": 4.21,
-      "p99": 5.78,
-      "max": 14.08,
-      "media": 2.67
+      "p50": 2.2,
+      "p95": 3.64,
+      "p99": 6.16,
+      "max": 15.86,
+      "media": 2.43
     },
     "latencia_ms_primer_10_pct": {
       "n": 60,
-      "p50": 2.74,
-      "p95": 4.78,
-      "p99": 5.67,
-      "max": 5.67,
-      "media": 2.78
+      "p50": 2.73,
+      "p95": 5.04,
+      "p99": 6.36,
+      "max": 6.36,
+      "media": 2.91
     },
     "latencia_ms_ultimo_10_pct": {
       "n": 60,
-      "p50": 2.37,
-      "p95": 4.04,
-      "p99": 6.58,
-      "max": 6.58,
-      "media": 2.54
+      "p50": 2.11,
+      "p95": 2.7,
+      "p99": 3.15,
+      "max": 3.15,
+      "media": 2.21
     },
-    "convergencia_tras_ultima_edicion_s": 0.272,
+    "convergencia_tras_ultima_edicion_s": 0.344,
     "longitud_final": 600
   },
   "observed result": {
@@ -52,6 +52,6 @@
     "sin_perdidas_ni_repetidos": true,
     "orden_propio_conservado": true
   },
-  "conclusion": "Se cumple lo central. 600 ediciones sin errores, throughput ~1100 ediciones/s, p50=2,5 ms (< 20 ms predicho), convergencia 0,27 s tras la última edición (< 3 s predicho) e invariantes 3/3. No se cumple 'p99 varias veces mayor que p50' con esta carga (2,3x). No se observa crecimiento de la latencia entre el primer y el último 10 % (p50 2,74 -> 2,37 ms).",
+  "conclusion": "Se cumple lo central. 600 ediciones sin errores, ~1220 ediciones/s, p50=2,2 ms (< 20 ms predicho), convergencia 0,34 s tras la última edición (< 3 s predicho) e invariantes 3/3. p99 es 2,8 veces el p50, algo menos que 'varias veces'. No se observa crecimiento de la latencia entre el primer y el último 10 % (p50 2,73 -> 2,11 ms).",
   "remaining uncertainty": "una sola máquina y una sola ejecución: sin red real, sin repetir para medir la variación entre ejecuciones; los clientes comparten proceso con el servidor de la sincronización (hilos de Python)"
 }

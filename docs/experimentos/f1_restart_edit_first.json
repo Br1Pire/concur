@@ -2,22 +2,22 @@
   "scenario": "F1: crash abrupto de una réplica (kill -9 al proceso de b)",
   "workload": "a, b y c parten de 'hola'; b escribe 'B' (sincronizada) y '!' (sin sincronizar); a escribe 'A' y la sincroniza solo con c",
   "claim under test": "las demás réplicas siguen disponibles y convergen; se pierde solo lo que nadie más tenía; con reinicio, la réplica recupera el estado de las demás",
-  "prediction": "Ray reinicia a b en pocos segundos y sus llamadas vuelven a funcionar con otro PID. b vuelve VACÍA (se vuelve a ejecutar el constructor). Por anti-entropía recupera de a y c todo lo que ellas tienen, pero el '!' se pierde. Hipótesis de riesgo: b reinicia su numeración de operaciones desde 1 aunque los demás ya conocen operaciones suyas con esos números, así que lo que b escriba después del reinicio puede no propagarse y las réplicas podrían no converger.",
+  "prediction": "Ray reinicia a b en pocos segundos y sus llamadas vuelven a funcionar con otro PID. b vuelve VACÍA (se vuelve a ejecutar el constructor) y con una identidad de autor nueva. Por anti-entropía recupera de a y c todo lo que ellas tienen, incluida su 'B' (que conserva la identidad del arranque anterior), pero no el '!', que solo existía en su memoria. Lo que b escriba después del reinicio, antes o después de recuperarse, llega a las demás: las tres réplicas convergen, y sus vectores tienen dos entradas para b, una por arranque.",
   "configuration": {
     "max_restarts": 1,
     "edita_antes_de_recuperar": true,
     "espera_max_s": 20,
     "sin_sincronizacion_de_fondo": true
   },
-  "fault trigger": "kill -9 1807, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
+  "fault trigger": "kill -9 1390, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
   "collected evidence": {
     "texto_antes": {
       "a": "AholaB",
       "b": "holaB!",
       "c": "AholaB"
     },
-    "pid_b_antes": 1807,
-    "deteccion_s": 1.212,
+    "pid_b_antes": 1390,
+    "deteccion_s": 1.424,
     "primer_error": "ActorUnavailableError",
     "sync_a_c_durante_el_fallo": [
       1,
@@ -30,53 +30,56 @@
     ],
     "linea_de_tiempo": [
       {
-        "t": 1.212,
+        "t": 1.424,
         "resultado": "ActorUnavailableError"
       },
       {
-        "t": 1.233,
+        "t": 1.465,
         "resultado": "ok"
       }
     ],
-    "recuperacion_s": 1.233,
+    "recuperacion_s": 1.465,
     "b_tras_reinicio": {
-      "pid": 1990,
+      "pid": 1573,
       "texto": "",
       "vector": {}
     },
-    "rondas_hasta_igualar": null,
+    "rondas_hasta_igualar": 1,
     "texto_final": {
-      "a": "YXAholaB",
-      "b": "YXAQhola",
-      "c": "YXAholaB"
+      "a": "YXAQholaB",
+      "b": "YXAQholaB",
+      "c": "YXAQholaB"
     },
     "vectores_finales": {
       "a": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-1cad035a": 6,
+        "b-ae666454": 1,
+        "c-bf392581": 1,
+        "b-48a0e3b0": 1
       },
       "b": {
-        "b": 1,
-        "a": 6,
-        "c": 1
+        "b-48a0e3b0": 1,
+        "a-1cad035a": 6,
+        "b-ae666454": 1,
+        "c-bf392581": 1
       },
       "c": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-1cad035a": 6,
+        "b-ae666454": 1,
+        "c-bf392581": 1,
+        "b-48a0e3b0": 1
       }
     },
     "logs": "docs/experimentos/f1_restart_edit_first_b.jsonl (log de b, con los dos arranques)"
   },
   "observed result": {
     "textos_finales": {
-      "a": "YXAholaB",
-      "b": "YXAQhola",
-      "c": "YXAholaB"
+      "a": "YXAQholaB",
+      "b": "YXAQholaB",
+      "c": "YXAQholaB"
     },
-    "convergen": false
+    "convergen": true
   },
-  "conclusion": "Se cumple la predicción de riesgo, y con un efecto que no se había anticipado. b reinicia vacía y edita antes de recuperarse: 'Q' recibe id 1@b y seq=1. Al sincronizar, los vectores de a y c ya dicen que b tiene su operación 1, así que no le reenvían la 'B' (5@b, seq 1) que b escribió antes de caer. Resultado: b pierde su propia 'B' (b='YXAQhola') y a y c nunca reciben la 'Q' (a y c='YXAholaB'), con vectores idénticos en las tres. Se pierden datos en las dos direcciones y no hay ningún error visible.",
+  "conclusion": "Se cumple la predicción. b reinicia vacía, escribe 'Q' antes de recuperarse y, al sincronizar, la 'Q' llega a a y c y b recibe su propia 'B' del arranque anterior. Las tres convergen en una ronda ('YXAQholaB'). Con la versión anterior b perdía su 'B' y las demás nunca recibían la 'Q': ver docs/experimentos/antes_del_arreglo/f1_restart_edit_first.json.",
   "remaining uncertainty": "un solo crash, 3 réplicas, sin sincronización de fondo, un único instante de fallo respecto al ciclo de sincronización"
 }

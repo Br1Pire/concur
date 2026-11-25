@@ -9,15 +9,15 @@
     "espera_max_s": 20,
     "sin_sincronizacion_de_fondo": true
   },
-  "fault trigger": "kill -9 855, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
+  "fault trigger": "kill -9 1905, enviado por un guion de ensayo que lee el PID de la salida y ejecuta el kill",
   "collected evidence": {
     "texto_antes": {
       "a": "AholaB",
       "b": "holaB!",
       "c": "AholaB"
     },
-    "pid_b_antes": 855,
-    "deteccion_s": 0.002,
+    "pid_b_antes": 1905,
+    "deteccion_s": 0.023,
     "primer_error": "ActorDiedError",
     "sync_a_c_durante_el_fallo": [
       1,
@@ -30,7 +30,7 @@
     ],
     "linea_de_tiempo": [
       {
-        "t": 0.002,
+        "t": 0.023,
         "resultado": "ActorDiedError"
       }
     ],
@@ -65,14 +65,14 @@
     },
     "vectores_finales": {
       "a": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-6127ff66": 6,
+        "b-a170fdd5": 1,
+        "c-0be66da5": 1
       },
       "c": {
-        "a": 6,
-        "b": 1,
-        "c": 1
+        "a-6127ff66": 6,
+        "b-a170fdd5": 1,
+        "c-0be66da5": 1
       }
     },
     "logs": "no se conservan; se regeneran ejecutando el guion"
@@ -84,6 +84,6 @@
     },
     "convergen": true
   },
-  "conclusion": "Se cumple la predicción. La caída se detecta al instante (ActorDiedError a los 2 ms) y b no vuelve. a y c siguen disponibles: editan, se sincronizan y convergen en una ronda. El registro sigue listando a b y la ronda de gossip anota el fallo con b (None) sin caerse. Se pierde el '!' (solo b lo conocía); la 'B' sobrevive porque a y c la tenían. Hallazgo: el registro no distingue una réplica muerta de una viva.",
+  "conclusion": "Se cumple la predicción. La caída se detecta al instante (ActorDiedError a los 23 ms) y b no vuelve. a y c siguen disponibles: editan, se sincronizan y convergen en una ronda. El registro sigue listando a b y la ronda de gossip anota el fallo con b (None) sin caerse. Se pierde el '!' (solo b lo conocía); la 'B' sobrevive porque a y c la tenían. Hallazgo: el registro no distingue una réplica muerta de una viva.",
   "remaining uncertainty": "un solo crash, 3 réplicas, sin sincronización de fondo, un único instante de fallo respecto al ciclo de sincronización"
 }

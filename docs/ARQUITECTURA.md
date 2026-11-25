@@ -43,7 +43,7 @@ Cada réplica es un proceso independiente con su propia copia del documento. **L
 | Página web | `web/index.html` | Dibuja las réplicas, traduce lo que se escribe en `insert` y `delete`, consulta el estado cada 500 ms | ninguno (todo está en el servidor) |
 | API HTTP | `concur/http_api.py` | Traduce peticiones HTTP a llamadas de `Service`; sirve la página | ninguno |
 | `Service` | `concur/service.py` | Crea el registro y las réplicas, ofrece las operaciones del contrato | referencias a las réplicas |
-| Réplica | `concur/replica.py` | Una copia del documento: edición local, aplicar operaciones de otras, vector, modo desconectado, log de eventos | `Sequence` y `OpLog` en memoria; log JSON en disco (no se usa para recuperar) |
+| Réplica | `concur/replica.py` | Una copia del documento: edición local, aplicar operaciones de otras, vector, modo desconectado, log de eventos. Tiene un nombre estable (`b`) y una identidad de autor nueva en cada arranque (`b-598c7385`) | `Sequence` y `OpLog` en memoria; log JSON en disco (no se usa para recuperar) |
 | Núcleo | `concur/sequence.py`, `concur/oplog.py`, `concur/ops.py` | La lógica de convergencia: ids, desempate, borrado con marca, buffer causal, vector de versiones | lo que contiene cada réplica |
 | Registro | `concur/registry.py` | Directorio nombre → referencia a la réplica | un diccionario en memoria |
 | Sincronización | `concur/sync.py` | Intercambio por vector entre dos réplicas, rondas de gossip, reconexión | ninguno |
