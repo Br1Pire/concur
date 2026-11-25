@@ -41,5 +41,6 @@ concur/     código del sistema
 web/        página web del cliente
 scripts/    guiones para levantar el sistema y lanzar experimentos
 tests/      tests deterministas
-docs/       documentación; empieza por docs/CONTRATO.md (lo que el sistema garantiza)
+docs/       documentación: CONTRATO.md (lo que el sistema garantiza), ARQUITECTURA.md
+            (cómo está construido y de qué parte de Ray depende) y EXPERIMENTOS.md
 ```
