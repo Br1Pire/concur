@@ -42,5 +42,6 @@ web/        página web del cliente
 scripts/    guiones para levantar el sistema y lanzar experimentos
 tests/      tests deterministas
 docs/       documentación: CONTRATO.md (lo que el sistema garantiza), ARQUITECTURA.md
-            (cómo está construido y de qué parte de Ray depende) y EXPERIMENTOS.md
+            (cómo está construido y de qué parte de Ray depende), DEPENDENCIAS.md
+            (qué provee Ray y qué hay que construir sin él) y EXPERIMENTOS.md
 ```

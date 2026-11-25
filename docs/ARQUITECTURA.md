@@ -89,6 +89,8 @@ Lectura del diagrama:
 - **La flecha punteada** de Réplica a "Reinicio" indica que es opcional: `Service` crea las réplicas sin reinicio automático. Solo el experimento F1 lo activa (`max_restarts`).
 - **Lo que Ray no hace:** no replica estado entre actores, no ordena operaciones entre réplicas, no persiste nada y no actualiza el registro cuando un miembro muere (Ray sí informa del fallo, como error al llamar a ese actor, pero nada lo traslada al registro). Todo lo demás es lógica propia (vectores de versiones, anti-entropía, buffer causal, registro) o simplemente no existe.
 
+El detalle de cada dependencia, con la pregunta que abre para el rediseño nativo, está en [DEPENDENCIAS.md](DEPENDENCIAS.md).
+
 ## 3. Una edición y una ronda de sincronización
 
 ```mermaid
