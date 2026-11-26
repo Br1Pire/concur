@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 55 tests y tardan unos 45 segundos, porque varios arrancan Ray de verdad. Los de
+Son 56 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
