@@ -9,6 +9,7 @@ import random
 import threading
 
 import ray
+from ray.exceptions import RayTaskError
 
 from concur.registry import Registry
 from concur.replica import Replica
@@ -56,12 +57,21 @@ class Service:
     def state(self, name) -> dict:
         return ray.get(self._get(name).state.remote())
 
+    def _wait(self, ref):
+        """Espera el resultado. Si la réplica rechazó la petición (posición fuera de rango,
+        carácter inválido), devuelve ese error tal cual y no el envoltorio de Ray, que
+        incluye detalles internos (procesos, rutas) que no deben salir por la API."""
+        try:
+            return ray.get(ref)
+        except RayTaskError as e:
+            raise getattr(e, "cause", e) from None
+
     def insert(self, name, index: int, char: str) -> dict:
-        ray.get(self._get(name).insert.remote(index, char))
+        self._wait(self._get(name).insert.remote(index, char))
         return self.state(name)
 
     def delete(self, name, index: int) -> dict:
-        ray.get(self._get(name).delete.remote(index))
+        self._wait(self._get(name).delete.remote(index))
         return self.state(name)
 
     def go_offline(self, name) -> dict:

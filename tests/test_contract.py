@@ -78,3 +78,10 @@ def test_a_request_with_an_error_does_not_change_the_state(api):
     assert api("POST", "/replicas/a/insert", {"index": 0, "char": "yy"})[0] == 400
     assert api("POST", "/replicas/a/delete", {"index": 5})[0] == 400
     assert api("GET", "/replicas/a")[1] == before
+
+
+def test_error_messages_do_not_expose_the_implementation(api):
+    status, body = api("POST", "/replicas/a/insert", {"index": 9, "char": "x"})
+    assert status == 400
+    assert body["error"] == "posición fuera de rango: 9"  # el mensaje de uso, sin envoltorios
+    assert "ray" not in body["error"].lower() and "pid" not in body["error"].lower()
