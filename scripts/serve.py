@@ -1,20 +1,86 @@
-"""Levanta las réplicas y la API HTTP en http://127.0.0.1:8000
+"""Levanta las réplicas y la API HTTP en el puerto 8000.
 
-Uso, desde la raíz del repositorio:  python scripts/serve.py [--port 8000] [--replicas a b c]
+Uso, desde la raíz del repositorio:  python scripts/serve.py [--port 8000] [--replicas a b c] [--local] [--ip IP]
 Se detiene con Ctrl+C. Los logs de las réplicas quedan en out/logs/serve/.
+
+Por defecto queda abierto a la red local: imprime la dirección para otros
+dispositivos y un QR para el móvil. La API no tiene autenticación, así que con
+--local solo se puede abrir desde esta máquina.
 """
 import argparse
+import io
 import os
+import socket
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ["PYTHONPATH"] = ROOT  # los workers de Ray también deben encontrar `concur`
 
+import qrcode  # noqa: E402
 import ray  # noqa: E402
 
 from concur.http_api import make_server  # noqa: E402
 from concur.service import Service  # noqa: E402
+
+
+def lan_ip():
+    """IP de esta máquina en la red local, o None. Se calcula en cada arranque.
+
+    Se usa la interfaz de la ruta `default`, la que sale por el router: es la red
+    que comparten los demás dispositivos. No basta con preguntar por dónde sale el
+    tráfico, porque una VPN suele capturarlo con rutas más específicas
+    (0.0.0.0/1 y 128.0.0.0/1) y daría la IP de la VPN, a la que el móvil no llega.
+    """
+    try:
+        route = subprocess.run(["ip", "-4", "route", "show", "default"],
+                               capture_output=True, text=True, check=True).stdout.split()
+        dev = route[route.index("dev") + 1]
+        addr = subprocess.run(["ip", "-4", "-o", "addr", "show", "dev", dev],
+                              capture_output=True, text=True, check=True).stdout.split()
+        return addr[addr.index("inet") + 1].split("/")[0]
+    except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
+        pass
+    # Sin `ip` (iproute2): la interfaz por la que saldría el tráfico. Conectar un
+    # socket UDP no envía nada, solo hace que el sistema elija esa interfaz.
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 80))  # dirección reservada para ejemplos; no se contacta
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def qr_text(url):
+    qr = qrcode.QRCode(border=1)
+    qr.add_data(url)
+    qr.make(fit=True)
+    out = io.StringIO()
+    qr.print_ascii(out=out, invert=True)
+    return out.getvalue()
+
+
+def banner(names, port, local, ip=None):
+    lines = [
+        f"Concur: réplicas {', '.join(names)}",
+        "",
+        f"  Panel de pruebas (todas las réplicas):  http://localhost:{port}",
+    ]
+    if local:
+        lines.append("  Solo esta máquina (--local).")
+    else:
+        ip = ip or lan_ip()
+        if ip:
+            url = f"http://{ip}:{port}/client"
+            lines += [f"  Cliente para otros dispositivos:        {url}", "", qr_text(url)]
+        else:
+            lines.append(f"  No se encontró la IP de la red; usa --ip <IP> o entra en http://<IP>:{port}/client")
+        lines.append("  Sin autenticación: cualquiera en esta red puede leer y editar. --local lo cierra.")
+    lines.append("  Ctrl+C para parar.")
+    return "\n".join(lines)
 
 
 def main():
@@ -22,12 +88,14 @@ def main():
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--replicas", nargs="+", default=["a", "b", "c"])
     parser.add_argument("--sync-interval", type=float, default=1.0)
+    parser.add_argument("--local", action="store_true", help="solo esta máquina, sin abrir a la red")
+    parser.add_argument("--ip", help="IP que se anuncia a los clientes, si la detectada no es la buena")
     args = parser.parse_args()
 
     ray.init(num_cpus=4, logging_level="ERROR")
     service = Service(args.replicas, os.path.join(ROOT, "out", "logs", "serve"), args.sync_interval)
-    server = make_server(service, args.port)
-    print(f"réplicas {args.replicas} en http://127.0.0.1:{args.port}  (Ctrl+C para parar)", flush=True)
+    server = make_server(service, args.port, "127.0.0.1" if args.local else "0.0.0.0")
+    print(banner(args.replicas, args.port, args.local, args.ip), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

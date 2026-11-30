@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 56 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 59 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -58,8 +58,8 @@ puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través d
 python scripts/serve.py
 ```
 
-Levanta tres réplicas (`a`, `b` y `c`), cada una en su proceso, y la API HTTP en
-`http://127.0.0.1:8000`. Abre esa dirección en el navegador (en WSL2, el navegador de
+Levanta tres réplicas (`a`, `b` y `c`), cada una en su proceso, y la API HTTP en el
+puerto 8000. Abre `http://localhost:8000` en el navegador (en WSL2, el navegador de
 Windows también llega a `localhost:8000`). Para parar, `Ctrl+C`.
 
 Qué probar en la página:
@@ -79,6 +79,38 @@ curl -X POST localhost:8000/replicas/c/online
 ```
 
 Todas las operaciones y sus errores están en [docs/CONTRATO.md](docs/CONTRATO.md).
+
+## Probar desde otros dispositivos de la red local
+
+`serve.py` deja el sistema abierto a la red local e imprime, además del panel, la dirección
+para otros dispositivos y un QR:
+
+```
+  Panel de pruebas (todas las réplicas):  http://localhost:8000
+  Cliente para otros dispositivos:        http://192.168.1.35:8000/client
+  (QR)
+```
+
+La dirección se abre en cualquier dispositivo de la misma red (otra laptop, o el móvil
+escaneando el QR). Cada dispositivo es un cliente: no elige servidor, el sistema le asigna una
+réplica por turnos (`POST /assign`) y el navegador recuerda cuál fue. La réplica asignada se
+ve en pequeño bajo el editor; `/client?replica=b` fuerza una concreta. El panel sigue mostrando
+todas las réplicas y permite desconectarlas.
+
+Conviene tener en cuenta:
+
+- **No hay autenticación:** cualquiera en esa red puede leer y editar. En una red que no sea
+  de confianza, `python scripts/serve.py --local` solo acepta conexiones de la propia máquina.
+- **El dispositivo no guarda el documento:** si pierde la conexión con el servidor, no puede
+  editar. El modo desconectado de esta versión es el de la réplica del servidor (botón del panel).
+- **Un dispositivo por réplica** da la mejor experiencia: dos clientes en la misma réplica
+  convergen, pero el cursor puede saltar.
+- **La IP se detecta al arrancar:** es la de la interfaz con la ruta por defecto (la del router),
+  así que funciona en cualquier red y no la confunde con la de una VPN. Si aun así no es la
+  buena, `--ip <IP>` la fija a mano.
+- **WSL2:** por defecto los demás dispositivos no llegan a WSL. Hay que activar
+  `networkingMode=mirrored` en el `.wslconfig` de Windows y permitir el puerto 8000 en el
+  firewall; así la IP que imprime `serve.py` es la del propio Windows.
 
 ## Guiones de demostración y experimentos
 
