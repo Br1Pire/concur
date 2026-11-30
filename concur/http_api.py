@@ -23,6 +23,7 @@
 
 import json
 import os
+import sys
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
@@ -175,9 +176,18 @@ def make_handler(service: Service, client_url: str | None = None):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Un cliente que cierra la conexión de golpe (móvil bloqueado, pestaña cerrada)
+        # no es un error del servidor: no se imprime su traceback. El resto sí.
+        if isinstance(sys.exception(), (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_server(service: Service, port: int = 8000, host: str = "127.0.0.1",
                 client_url: str | None = None) -> ThreadingHTTPServer:
     # Por defecto solo local: la API no tiene autenticación. Abrirla a la red
     # (host="0.0.0.0") es una decisión explícita de quien la arranca. `client_url`
     # es la dirección que se anuncia a otros dispositivos (panel y QR).
-    return ThreadingHTTPServer((host, port), make_handler(service, client_url))
+    return Server((host, port), make_handler(service, client_url))
