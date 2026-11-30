@@ -1,6 +1,6 @@
 # Contrato de comportamiento de Concur
 
-Versión 1.5 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
+Versión 1.6 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
 
 Este documento describe **lo que se puede observar desde fuera** del sistema. No dice cómo se ejecuta ni qué tecnología hay debajo: cualquier implementación que cumpla esto es válida. Las garantías G1 a G7 son lo que debe sobrevivir a un rediseño interno.
 
@@ -27,10 +27,12 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 | Sincronizar | `POST /sync` | una ronda de intercambio entre réplicas conectadas | `{"ok": true}` |
 | Latido de cliente | `POST /replicas/<r>/heartbeat` con `{"client": id}` y, opcional, `"user"` | anota que ese cliente usa `r`; se olvida 3 s después del último latido | `{"replica": "<r2>"}`: la réplica que el cliente debe usar (`r`, u otra si se pidió moverlo) |
 | Crear réplica | `POST /replicas` | arranca una réplica nueva (`nodoN`), vacía; se pone al día por sincronización | estado de la nueva |
-| Apagar réplica | `POST /replicas/<r>/kill` | mata su proceso de golpe; lo que solo tenía ella se pierde | estado de `r` (`alive: false`) |
+| Matar réplica | `POST /replicas/<r>/kill` | mata su proceso de golpe; lo que solo tenía ella se pierde | estado de `r` (`alive: false`) |
 | Volver a arrancar | `POST /replicas/<r>/restart` | arranca `r` en un proceso nuevo, vacía y con identidad nueva | estado de `r` |
 | Mover cliente | `POST /clients/<id>/move` con `{"replica": "<r2>"}` | el cliente pasará a `r2`; se le dice en su próximo latido | `{"ok": true}`; 404 si el cliente no tiene un latido reciente o `r2` no existe |
-| Asignar réplica | `POST /assign` | elige la réplica por la que editará un cliente nuevo, por turnos entre todas | `{"replica": "<r>"}` |
+| Asignar réplica | `POST /assign` | elige la réplica por la que editará un cliente nuevo, por turnos entre las que están en red (o entre las vivas, si ninguna lo está) | `{"replica": "<r>"}` |
+
+**Conexión de otros dispositivos.** `GET /connect` devuelve la dirección por la que otros dispositivos de la red abren el cliente y su código QR en SVG (`{"url": null, "qr": null}` si el sistema solo escucha en la propia máquina). No cambia el estado.
 
 **Observación.** `GET /logs` (con `replica`, `user` y `limit` opcionales) devuelve los registros de una réplica, o de todas mezclados por tiempo. Con `user`, devuelve las ediciones de ese cliente y su llegada a las demás réplicas. No cambia el estado.
 
@@ -44,7 +46,7 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 |---|---|
 | 400 | posición fuera de rango (`0 <= i <= longitud` al insertar, `0 <= i < longitud` al borrar); `char` que no es exactamente un carácter; `user` que no es texto o pasa de 40 caracteres; campo ausente o de tipo incorrecto; cuerpo que no es JSON |
 | 404 | réplica o ruta inexistente |
-| 503 | la réplica existe pero su proceso no responde (apagada o caída); no se ha cambiado nada en ella |
+| 503 | la réplica existe pero su proceso no responde (murió o se la mató); no se ha cambiado nada en ella |
 
 Una petición con error **no cambia el estado**.
 
@@ -104,3 +106,4 @@ El contrato **no fija** cuál de los dos órdenes (`"yx"` o `"xy"`) sale en una 
 | 1.3 | 2026-11-29 | Nueva operación de observación `GET /logs` (registros de las réplicas, filtrables). Las garantías G1 a G7 no cambian. |
 | 1.4 | 2026-11-29 | Nueva operación *Mover cliente*; el latido responde la réplica que debe usar el cliente; `clients` pasa a ser una lista de `{id, user}`. Las garantías G1 a G7 no cambian. |
 | 1.5 | 2026-11-29 | El conjunto de réplicas deja de ser fijo: operaciones *Crear réplica*, *Apagar réplica* y *Volver a arrancar*; campo `alive`; error 503 para una réplica cuyo proceso no responde. Las garantías G1 a G7 no cambian. |
+| 1.6 | 2026-11-29 | *Asignar réplica* prefiere las réplicas en red; nueva operación `GET /connect`; *Apagar réplica* pasa a llamarse *Matar réplica*. Las garantías G1 a G7 no cambian. |

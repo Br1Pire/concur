@@ -18,8 +18,9 @@ diagrama de arquitectura, mapa de dependencias y experimentos. La siguiente fase
 la versión nativa en Go, sin Ray.
 
 Limitaciones conocidas del prototipo: el estado de cada réplica vive en memoria (no es
-durable), la sincronización no corre sobre una red real y el cursor del cliente web puede
-saltar ante cambios remotos. Los detalles están en [docs/PUERTA_DE_SALIDA.md](docs/PUERTA_DE_SALIDA.md).
+durable), la sincronización no corre sobre una red real y el cliente web envía cada letra por
+posición (si dos personas escriben a la vez en el mismo sitio, alguna letra puede quedar
+desplazada, aunque todos los servidores acaban con el mismo texto). Los detalles están en [docs/PUERTA_DE_SALIDA.md](docs/PUERTA_DE_SALIDA.md).
 
 ## Requisitos
 
@@ -48,7 +49,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 71 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 75 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -59,44 +60,49 @@ python scripts/serve.py
 ```
 
 Levanta tres réplicas (`nodo1`, `nodo2` y `nodo3`), cada una en su proceso, y la API HTTP en el
-puerto 8000. Para parar, `Ctrl+C`.
+puerto 8000. Para parar, `Ctrl+C`. Hay dos páginas, porque hay dos papeles distintos.
 
-Hay dos páginas, porque hay dos papeles distintos:
+**Panel de servidores** (`http://127.0.0.1:8000`). Un banco de pruebas: a la izquierda los
+servidores y a la derecha clientes de prueba, a la vez en pantalla. Arriba, fijo, si los servidores
+en red tienen el mismo texto.
 
-- **Panel de servidores** (`http://localhost:8000`): una tarjeta por réplica, con su copia del
-  documento (solo lectura), los clientes que la usan y un botón para aislarla de la red. Sirve
-  para observar el sistema; aquí no se escribe.
-- **Cliente** (`/client`): un editor. Cada pestaña o dispositivo es un cliente distinto, pide su
-  nombre y el sistema le asigna una réplica por turnos. El botón **Abrir un cliente** del panel
-  abre uno en una pestaña nueva.
+- Cada servidor muestra su copia del documento, sus clientes y su estado: *en red*, *aislado* (una
+  partición: atiende a sus clientes, pero no envía ni recibe) o *caído*.
+- **Aislar** y **Reconectar** cortan o devuelven su red. **Matar** mata su proceso de golpe, como un
+  `kill -9`: su copia se pierde y sus clientes reciben un error 503 hasta pasar a otro servidor.
+  **Arrancar de nuevo** lo levanta vacío y con una identidad nueva, como en el experimento F1, y se
+  pone al día solo. Un servidor caído sigue en el registro, igual que tras un fallo real.
+- **Nuevo servidor** crea `nodo4`, `nodo5`...: arrancan vacíos y reciben el documento en la siguiente
+  ronda de sincronización.
+- Pulsar la ficha de un cliente permite **moverlo** a otro servidor o ver sus ediciones.
+- **Nuevo cliente** abre un editor dentro del panel, al que el sistema asigna servidor por turnos.
+  **Cerrar** lo mata: deja de mandar latidos y desaparece de su servidor a los 3 s.
+- **Conectar un móvil** enseña el QR y la dirección para otros dispositivos.
+- **Identidades y vectores** muestra la identidad de autor y el vector de versiones de cada servidor.
 
-Desde el panel se pueden **crear servidores** (`nodo4`, `nodo5`...: arrancan vacíos y reciben el
-documento en la siguiente ronda de sincronización) y, en cada servidor, **apagarlo** de golpe, como un
-`kill -9` (sus clientes reciben un error 503 hasta que se les mueve) o **volver a arrancarlo** (vacío y
-con identidad nueva, como en el experimento F1). Un servidor apagado sigue en el registro, igual que
-tras un fallo real: la sincronización se lo salta porque no responde.
-
-También se puede, en cada servidor: abrir un **cliente de prueba** dentro del propio
-panel (se cierra con *Cerrar*, y entonces deja de mandar latidos y desaparece de la lista en unos
-segundos) y **mover** cualquier cliente a otro servidor. Desde el cliente se puede cambiar de servidor
-con el selector y cambiar el nombre. Al cambiar de servidor, el cliente espera a que salgan sus
-ediciones pendientes, porque se envían por posición sobre el texto del servidor anterior.
+**Cliente** (`/client`). Un editor para una persona: pide un nombre y el sistema le asigna un
+servidor. Arriba dice qué pasa con lo que escribes: *Enviado a nodo2*, *Enviando…*, *Sin compartir*
+(su servidor está aislado) o *nodo2 no responde* (su servidor cayó: la caja se bloquea para no
+perder nada y un botón pasa a otro servidor). También muestra las iniciales de quién más está
+editando; el botón con tu inicial cambia el nombre o el servidor.
 
 Qué probar:
 
-1. Abre tres clientes (les tocan `nodo1`, `nodo2` y `nodo3`) y escribe en uno: el texto aparece en
-   los demás y en las tres tarjetas del panel en uno o dos segundos.
-2. En el panel, pulsa **Aislar de la red** en `nodo1` y escribe en su cliente y en otro. Los textos
-   divergen: los clientes de `nodo1` solo se ven entre ellos (es una partición de red).
-3. Pulsa **Reconectar**: `nodo1` recibe lo que le faltaba, envía lo suyo y todo vuelve a coincidir.
+1. Crea dos clientes en el panel y escribe en uno: en uno o dos segundos aparece en el otro y en
+   todos los servidores, y arriba se lee que coinciden.
+2. Aísla el servidor de uno de ellos y escribe en los dos: los textos divergen, porque los clientes
+   de un servidor aislado solo se ven entre ellos (es una partición de red).
+3. Reconéctalo: recibe lo que le faltaba, envía lo suyo y todo vuelve a coincidir.
+4. Mata el servidor de un cliente: el cliente avisa de que su servidor no responde. Muévelo desde el
+   panel o con su botón *Cambiar de servidor*.
 
 La API también se puede usar con `curl`:
 
 ```sh
-curl localhost:8000/replicas
-curl -X POST localhost:8000/replicas/nodo1/insert -d '{"index":0,"char":"h","user":"Ana"}'
-curl -X POST localhost:8000/replicas/nodo3/offline
-curl -X POST localhost:8000/replicas/nodo3/online
+curl 127.0.0.1:8000/replicas
+curl -X POST 127.0.0.1:8000/replicas/nodo1/insert -d '{"index":0,"char":"h","user":"Ana"}'
+curl -X POST 127.0.0.1:8000/replicas/nodo3/offline
+curl -X POST 127.0.0.1:8000/replicas/nodo3/online
 ```
 
 Todas las operaciones y sus errores están en [docs/CONTRATO.md](docs/CONTRATO.md).
@@ -106,47 +112,51 @@ Todas las operaciones y sus errores están en [docs/CONTRATO.md](docs/CONTRATO.m
 Cada réplica escribe su propio log (una línea JSON por evento) en una carpeta por arranque,
 `out/logs/serve/<fecha_hora>/`, que `serve.py` imprime al arrancar. Para leerlos sin abrir archivos:
 
-- **Historia** (`http://localhost:8000/history`, o el enlace del panel): los logs de todos los
+- **Historia** (`http://127.0.0.1:8000/history`, o el enlace del panel): los logs de todos los
   servidores mezclados por tiempo y traducidos a frases ("nodo1 recibe la inserción de «h» hecha en
   nodo2 → aplicada"). Se filtra por servidor y por cliente; cada fila guarda el registro original.
-- **Ver log**, en cada tarjeta del panel: la historia de ese servidor.
-- **Mis ediciones**, en cada cliente: lo que escribió ese cliente y su llegada a los demás servidores.
-- **Por la API:** `curl "localhost:8000/logs?replica=nodo1&user=Ana&limit=100"` (todos los filtros son opcionales).
+- **Log**, en cada servidor del panel: la historia de ese servidor.
+- **Ver sus ediciones**, en la ficha de cada cliente del panel, y **Ver mis ediciones**, en los ajustes
+  del cliente: lo que escribió ese cliente y su llegada a los demás servidores.
+- **Por la API:** `curl "127.0.0.1:8000/logs?replica=nodo1&user=Ana&limit=100"` (todos los filtros son opcionales).
 - **En la terminal:** `tail -f out/logs/serve/<fecha_hora>/nodo1.jsonl`.
 
 ## Probar desde otros dispositivos de la red local
 
-`serve.py` deja el sistema abierto a la red local e imprime, además del panel, la dirección
-para otros dispositivos y un QR:
+`serve.py` deja el sistema abierto a la red local e imprime la dirección para otros dispositivos y
+un QR (el panel también los enseña, con **Conectar un móvil**):
 
 ```
-  Panel de pruebas (todas las réplicas):  http://localhost:8000
-  Cliente para otros dispositivos:        http://192.168.1.35:8000/client
+  Panel de servidores:               http://127.0.0.1:8000
+  Historia (logs de todos):          http://127.0.0.1:8000/history
+  Logs de esta sesión:               out/logs/serve/2026-11-30_101500/
+  Cliente para otros dispositivos:   http://192.168.1.35:8000/client
   (QR)
 ```
 
-La dirección se abre en cualquier dispositivo de la misma red (otra laptop, o el móvil
-escaneando el QR). La primera vez pide un nombre, que aparece como `"user"` en el log de la
-réplica junto a cada edición; es solo una etiqueta para leer los registros, no forma parte de la
-operación ni de su identificador. Cada dispositivo es un cliente: no elige servidor, el sistema le asigna una
-réplica por turnos (`POST /assign`) y el navegador recuerda cuál fue. La réplica asignada se
-ve en pequeño bajo el editor; `/client?replica=nodo2` fuerza una concreta. El panel sigue mostrando
-todas las réplicas y permite desconectarlas.
+La dirección se abre en cualquier dispositivo de la misma red (otra laptop, o el móvil escaneando el
+QR). Cada dispositivo es un cliente: no elige servidor, el sistema le asigna uno por turnos
+(`POST /assign`), prefiriendo los que están en red, y el navegador recuerda cuál fue;
+`/client?replica=nodo2` fuerza uno concreto. El nombre que pide aparece como `"user"` en el log de la
+réplica junto a cada edición: es solo una etiqueta, no forma parte de la operación ni de su identificador.
 
 Conviene tener en cuenta:
 
-- **No hay autenticación:** cualquiera en esa red puede leer y editar. En una red que no sea
-  de confianza, `python scripts/serve.py --local` solo acepta conexiones de la propia máquina.
-- **El dispositivo no guarda el documento:** si pierde la conexión con el servidor, no puede
-  editar. El modo desconectado de esta versión es el de la réplica del servidor (botón del panel).
-- **Un dispositivo por réplica** da la mejor experiencia: dos clientes en la misma réplica
-  convergen, pero el cursor puede saltar.
-- **La IP se detecta al arrancar:** es la de la interfaz con la ruta por defecto (la del router),
-  así que funciona en cualquier red y no la confunde con la de una VPN. Si aun así no es la
-  buena, `--ip <IP>` la fija a mano.
+- **No hay autenticación:** cualquiera en esa red puede leer y editar. En una red que no sea de
+  confianza, `python scripts/serve.py --local` solo acepta conexiones de la propia máquina.
+- **El dispositivo no guarda el documento:** si pierde la conexión con el servidor, no puede editar.
+  El modo desconectado de esta versión es el de la réplica del servidor (*Aislar*, en el panel).
+- **Escribir a la vez en el mismo sitio:** el cliente envía cada letra por posición. Si justo antes
+  llegan letras de otra persona delante de esa posición, la letra puede caer desplazada. Los
+  servidores convergen igual, pero el texto puede no ser el que cada uno quería. Se resuelve en la
+  versión nativa enviando "después de la letra X" en vez de una posición.
+- **La IP se detecta al arrancar:** es la de la interfaz con la ruta por defecto (la del router), así
+  que funciona en cualquier red y no la confunde con la de una VPN. Si aun así no es la buena,
+  `--ip <IP>` la fija a mano.
 - **WSL2:** por defecto los demás dispositivos no llegan a WSL. Hay que activar
-  `networkingMode=mirrored` en el `.wslconfig` de Windows y permitir el puerto 8000 en el
-  firewall; así la IP que imprime `serve.py` es la del propio Windows.
+  `networkingMode=mirrored` en el `.wslconfig` de Windows y permitir el puerto 8000 en el firewall;
+  así la IP que imprime `serve.py` es la del propio Windows. Desde Windows, mejor `127.0.0.1` que
+  `localhost`: con WSL, `localhost` prueba antes IPv6 y cada conexión nueva tarda unos 200 ms.
 
 ## Guiones de demostración y experimentos
 
