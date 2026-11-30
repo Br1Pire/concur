@@ -11,7 +11,7 @@ import threading
 import time
 
 import ray
-from ray.exceptions import RayTaskError
+from ray.exceptions import RayActorError, RayTaskError
 
 from concur.registry import Registry
 from concur.replica import Replica
@@ -22,6 +22,10 @@ class NotFound(Exception):
     """La réplica pedida no existe."""
 
 
+class Unavailable(Exception):
+    """La réplica existe pero su proceso no responde (se apagó o murió)."""
+
+
 CLIENT_TTL = 3.0  # segundos que se recuerda a un cliente desde su último latido
 
 
@@ -30,10 +34,10 @@ class Service:
         self.registry = Registry.remote()
         self.log_dir = log_dir
         self.replicas = {}
+        self._down = set()  # réplicas cuyo proceso murió (apagadas o caídas)
+        self._members_lock = threading.Lock()  # crear y apagar llegan desde la API en paralelo
         for name in names:
-            log_path = os.path.join(log_dir, f"{name}.jsonl") if log_dir else None
-            self.replicas[name] = Replica.remote(name, log_path)
-        ray.get([self.registry.register.remote(n, r) for n, r in self.replicas.items()])
+            self._start(name)
 
         self._rng = random.Random()
         self._next_client = 0  # turno del próximo cliente (round-robin)
@@ -68,11 +72,60 @@ class Service:
             raise NotFound(name)
         return self.replicas[name]
 
+    def _start(self, name):
+        """Arranca la réplica `name` en un proceso nuevo y la anuncia en el registro.
+
+        Vale para una réplica nueva y para volver a arrancar una caída: en los dos casos
+        empieza vacía, con una identidad de autor nueva, y se pone al día por anti-entropía.
+        """
+        log_path = os.path.join(self.log_dir, f"{name}.jsonl") if self.log_dir else None
+        self.replicas[name] = Replica.remote(name, log_path)
+        ray.get(self.registry.register.remote(name, self.replicas[name]))
+        self._down.discard(name)
+
+    def add_replica(self) -> str:
+        """Crea un servidor más (nodoN). Lo encuentran los demás en la próxima ronda de gossip."""
+        with self._members_lock:
+            n = len(self.replicas) + 1
+            while f"nodo{n}" in self.replicas:
+                n += 1
+            name = f"nodo{n}"
+            self._start(name)
+        return name
+
+    def kill(self, name) -> None:
+        """Mata el proceso de la réplica de golpe, como un kill -9: sin aviso a nadie.
+
+        Se queda en el registro a propósito, como tras un fallo real (experimento F1):
+        el registro no detecta muertes y la sincronización se salta a quien no responde.
+        """
+        with self._members_lock:
+            ray.kill(self._get(name), no_restart=True)
+            self._down.add(name)
+
+    def restart(self, name) -> dict:
+        """Vuelve a arrancar una réplica: vacía y con identidad nueva (F1 con reinicio)."""
+        with self._members_lock:
+            self._get(name)
+            ray.kill(self.replicas[name], no_restart=True)  # por si aún vivía
+            self._start(name)
+        return self.state(name)
+
+    def _call(self, name, ref):
+        """Espera la respuesta de una réplica. Si su proceso murió, la marca como caída."""
+        try:
+            return self._wait(ref)
+        except RayActorError:
+            self._down.add(name)
+            raise Unavailable(name) from None
+
     def assign(self) -> str:
-        """Reparte los clientes entre las réplicas por turnos (round-robin), para que el
-        cliente no tenga que elegir servidor."""
+        """Reparte los clientes entre las réplicas vivas por turnos (round-robin), para que
+        el cliente no tenga que elegir servidor."""
         with self._assign_lock:
-            names = self.names()
+            names = [n for n in self.names() if n not in self._down]
+            if not names:
+                raise Unavailable("ninguna réplica")
             name = names[self._next_client % len(names)]
             self._next_client += 1
         return name
@@ -145,7 +198,16 @@ class Service:
         return records[-limit:]
 
     def state(self, name) -> dict:
-        return {**ray.get(self._get(name).state.remote()), "clients": self.clients_of(name)}
+        replica = self._get(name)
+        clients = self.clients_of(name)
+        if name not in self._down:
+            try:
+                return {**self._call(name, replica.state.remote()), "alive": True, "clients": clients}
+            except Unavailable:
+                pass
+        # Proceso muerto: no hay nada que preguntarle; solo se sabe quién sigue apuntado a él.
+        return {"name": name, "id": None, "online": False, "alive": False, "text": "",
+                "vector": {}, "pending": 0, "clients": clients}
 
     def _wait(self, ref):
         """Espera el resultado. Si la réplica rechazó la petición (posición fuera de rango,
@@ -157,21 +219,27 @@ class Service:
             raise getattr(e, "cause", e) from None
 
     def insert(self, name, index: int, char: str, user: str | None = None) -> dict:
-        self._wait(self._get(name).insert.remote(index, char, user))
+        self._call(name, self._get(name).insert.remote(index, char, user))
         return self.state(name)
 
     def delete(self, name, index: int, user: str | None = None) -> dict:
-        self._wait(self._get(name).delete.remote(index, user))
+        self._call(name, self._get(name).delete.remote(index, user))
         return self.state(name)
 
     def go_offline(self, name) -> dict:
-        ray.get(self._get(name).set_online.remote(False))
+        self._call(name, self._get(name).set_online.remote(False))
         return self.state(name)
 
     def go_online(self, name) -> dict:
         """Reconecta y pone al día; indica cuántas operaciones recibió."""
         self._get(name)
-        received = reconnect(self.registry, name)
+        if name in self._down:
+            raise Unavailable(name)
+        try:
+            received = reconnect(self.registry, name)
+        except RayActorError:
+            self._down.add(name)
+            raise Unavailable(name) from None
         return {**self.state(name), "received": received}
 
     def sync_now(self) -> None:

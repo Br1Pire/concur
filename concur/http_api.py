@@ -3,6 +3,9 @@
     GET  /                              el panel con todas las réplicas (web/index.html)
     GET  /client?replica=<nombre>       editor de un solo cliente (web/client.html)
     GET  /replicas                      estado de todas las réplicas
+    POST /replicas                      crea una réplica más (nodoN), que se pone al día sola
+    POST /replicas/<nombre>/kill        mata su proceso de golpe (como kill -9)
+    POST /replicas/<nombre>/restart     la vuelve a arrancar, vacía y con identidad nueva
     GET  /replicas/<nombre>             estado de una
     POST /replicas/<nombre>/insert      {"index": 0, "char": "x", "user": "Ana"}   (user es opcional)
     POST /replicas/<nombre>/delete      {"index": 0, "user": "Ana"}
@@ -22,7 +25,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from concur.service import NotFound, Service
+from concur.service import NotFound, Service, Unavailable
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 PAGES = {"": "index.html", "client": "client.html", "history": "history.html"}  # ruta -> archivo de web/
@@ -56,6 +59,8 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict, query:
         return 200, service.logs(query.get("replica"), query.get("user"), limit)
     if parts == ["replicas"] and method == "GET":
         return 200, [service.state(n) for n in service.names()]
+    if parts == ["replicas"] and method == "POST":
+        return 200, service.state(service.add_replica())
     if parts == ["assign"] and method == "POST":
         return 200, {"replica": service.assign()}
     if parts == ["sync"] and method == "POST":
@@ -78,6 +83,11 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict, query:
                 return 200, service.go_offline(name)
             if action == "online":
                 return 200, service.go_online(name)
+            if action == "kill":
+                service.kill(name)
+                return 200, service.state(name)
+            if action == "restart":
+                return 200, service.restart(name)
             if action == "heartbeat":
                 client = field(body, "client")
                 if not isinstance(client, str) or not 0 < len(client) <= MAX_CLIENT_ID:
@@ -119,6 +129,8 @@ def make_handler(service: Service):
                 status, data = dispatch(service, method, parts, body, query)
             except NotFound as e:
                 status, data = 404, {"error": f"no existe: {e}"}
+            except Unavailable as e:
+                status, data = 503, {"error": f"el servidor {e} no responde"}
             except (ValueError, TypeError, IndexError) as e:
                 status, data = 400, {"error": str(e)}
             payload = json.dumps(data, ensure_ascii=False).encode("utf-8")

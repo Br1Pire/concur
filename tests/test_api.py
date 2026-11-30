@@ -185,3 +185,38 @@ def test_logs_errors_and_history_page(api_with_logs):
     assert api("GET", "/logs?limit=muchos")[0] == 400
     with urllib.request.urlopen(api.base + "/history") as resp:
         assert resp.status == 200 and "/logs" in resp.read().decode("utf-8")
+
+
+def test_a_new_server_catches_up_through_gossip(api):
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "h"})
+    status, new = api("POST", "/replicas")
+    assert status == 200 and new["name"] == "nodo3" and new["text"] == ""  # a y b ya existen
+    assert [r["name"] for r in api("GET", "/replicas")[1]] == ["a", "b", "nodo3"]
+    # El vecino de cada ronda es al azar: en una ronda nodo3 no habla con a con
+    # probabilidad 1/4, así que tras 10 rondas fallaría una vez entre un millón.
+    for _ in range(10):
+        api("POST", "/sync")
+    assert api("GET", "/replicas/nodo3")[1]["text"] == "h"
+
+
+def test_a_killed_server_answers_503_and_the_rest_keep_working(api):
+    api("POST", "/replicas/a/kill")
+    state = api("GET", "/replicas/a")[1]
+    assert state["alive"] is False and state["online"] is False
+    assert api("POST", "/replicas/a/insert", {"index": 0, "char": "x"})[0] == 503
+    assert api("GET", "/replicas")[0] == 200  # el listado no se cae por una réplica muerta
+    assert api("POST", "/replicas/b/insert", {"index": 0, "char": "y"})[0] == 200
+    assert {api("POST", "/assign")[1]["replica"] for _ in range(3)} == {"b"}  # no se asigna a la muerta
+    assert api("POST", "/sync")[0] == 200
+
+
+def test_a_restarted_server_comes_back_empty_with_a_new_identity(api):
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "h"})
+    old_id = api("GET", "/replicas/a")[1]["id"]
+    api("POST", "/sync")
+    api("POST", "/replicas/a/kill")
+    status, state = api("POST", "/replicas/a/restart")
+    assert status == 200 and state["alive"] is True
+    assert state["text"] == "" and state["id"] != old_id  # F1 con reinicio
+    api("POST", "/sync")
+    assert api("GET", "/replicas/a")[1]["text"] == "h"  # la recupera de b
