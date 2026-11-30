@@ -2,122 +2,212 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Concur</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1c2430; --muted: #5d6877;
-    --line: #d7dce3; --accent: #2457d6; --ok: #1b7f4b; --off: #b4540a;
-    --ok-bg: #e3f4ea; --off-bg: #fdeede;
+    --bg: #eef1f4; --surface: #ffffff; --ink: #17212b; --muted: #5b6676; --line: #d6dce3;
+    --net: #0f6e6e; --cut: #a46a12; --bad: #b4372f;
+    --cut-soft: #fbf0dc; --bad-soft: #f9e4e1;
+    --focus: #2457d6;
+    --prose: "Iowan Old Style", "Charter", "Bitstream Charter", Georgia, "Noto Serif", serif;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12161c; --card: #1b212b; --text: #e7ebf1; --muted: #98a3b3;
-      --line: #313a48; --accent: #7aa2ff; --ok: #5fd39a; --off: #f0a35e;
-      --ok-bg: #173225; --off-bg: #3a2713;
+      --bg: #141c24; --surface: #1c2631; --ink: #e6ebf1; --muted: #9aa6b5; --line: #2e3a48;
+      --net: #4fc1bd; --cut: #e6a94a; --bad: #f08a80;
+      --cut-soft: #3b2f1b; --bad-soft: #3d2422;
+      --focus: #7aa2ff;
     }
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; padding: 20px 14px 32px; background: var(--bg); color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-  h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
-  .tagline { margin: 0; color: var(--muted); }
-  .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .badge { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
-  .badge.off { background: var(--off-bg); color: var(--off); }
-  textarea {
-    width: 100%; min-height: 55vh; resize: vertical; padding: 12px;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text);
-    font: 17px/1.5 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  }
-  textarea:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #status { color: var(--muted); font-size: 14px; min-height: 1.5em; }
-  #status.error { color: var(--off); }
-  .where { color: var(--muted); font-size: 13px; font-family: ui-monospace, Consolas, monospace; }
-  form { display: flex; flex-direction: column; gap: 8px; }
-  .row { display: flex; gap: 8px; }
-  input {
-    flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
-    background: var(--card); color: var(--text); font: inherit;
-  }
-  button {
-    font: inherit; padding: 10px 16px; border-radius: 10px; cursor: pointer;
-    border: 1px solid var(--accent); background: var(--accent); color: #fff;
-  }
-  .link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 13px; }
-  a { color: var(--accent); }
-  select {
-    font: inherit; font-size: 13px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line);
-    background: var(--card); color: var(--text);
-  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   [hidden] { display: none !important; }
-  /* Dentro del panel (clientes de prueba): sin cabecera y más compacto. */
-  body.embed { padding: 8px; }
-  body.embed .brand { display: none; }
-  body.embed textarea { min-height: 140px; font-size: 15px; }
+
+  button { cursor: pointer; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line); background: var(--surface); }
+  button:hover { border-color: var(--ink); }
+  button.main { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  button.quiet { border-color: transparent; background: none; color: var(--muted); }
+  button.quiet:hover { color: var(--ink); }
+  label { font-weight: 600; font-size: 14px; }
+  input, select {
+    width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+  }
+  .hint { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+
+  /* Entrada: solo el nombre. */
+  .join { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
+  .join form {
+    width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 14px; padding: 28px 24px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .join h1 { margin: 0; font-size: 26px; letter-spacing: -0.015em; }
+  .join .lead { margin: 2px 0 18px; color: var(--muted); }
+  .join button { margin-top: 18px; }
+
+  /* El editor: una barra fina y la hoja. */
+  .app { min-height: 100%; display: flex; flex-direction: column; }
+  .bar {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 14px;
+    padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+  }
+  .brand { font-weight: 700; letter-spacing: -0.01em; }
+  .bar-end { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+
+  .sync { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  .sync .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--net); flex: none; }
+  .sync[data-state="sending"] .dot { background: var(--muted); animation: pulse 1s ease-in-out infinite; }
+  .sync[data-state="isolated"] { color: var(--cut); }
+  .sync[data-state="isolated"] .dot { background: var(--cut); }
+  .sync[data-state="dead"], .sync[data-state="offline"] { color: var(--bad); }
+  .sync[data-state="dead"] .dot, .sync[data-state="offline"] .dot { background: var(--bad); }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) { .sync .dot { animation: none !important; } }
+
+  .people { display: flex; padding-left: 6px; }
+  .avatar, .me {
+    width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 13px; font-weight: 700; color: #fff; flex: none;
+  }
+  .people .avatar { margin-left: -6px; border: 2px solid var(--surface); }
+  .people .more { background: var(--line); color: var(--ink); }
+  .me { padding: 0; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  .me:hover { box-shadow: 0 0 0 2px var(--ink); }
+
+  .notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; font-size: 14px; }
+  .notice[data-state="isolated"] { background: var(--cut-soft); }
+  .notice[data-state="dead"], .notice[data-state="offline"] { background: var(--bad-soft); }
+  .notice p { margin: 0; flex: 1 1 240px; }
+
+  .sheet { flex: 1; display: flex; width: 100%; max-width: 780px; margin: 0 auto; padding: 22px 16px 28px; }
+  textarea {
+    flex: 1; min-height: 60vh; width: 100%; resize: none; padding: 22px 24px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    font: 18px/1.7 var(--prose);
+  }
+  textarea:focus { outline: none; border-color: var(--muted); }
+  textarea:read-only { color: var(--muted); cursor: not-allowed; }
+
+  /* Ajustes: nombre y servidor. */
+  dialog {
+    width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px;
+    padding: 0; background: var(--surface); color: var(--ink);
+  }
+  dialog::backdrop { background: rgb(10 16 22 / 0.45); }
+  dialog form { padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 6px; }
+  dialog h2 { margin: 0 0 10px; font-size: 19px; }
+  dialog .field { margin-bottom: 12px; }
+  dialog .field label { display: block; margin-bottom: 5px; }
+  dialog a { color: var(--net); font-size: 14px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+  /* Dentro del panel (clientes de prueba): sin marca, sin personas, sin ajustes. */
+  body.embed { background: var(--surface); }
+  body.embed .bar { position: static; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  body.embed .brand, body.embed .people, body.embed .me { display: none; }
+  body.embed .bar-end { margin-left: 0; }
+  body.embed .notice { padding: 6px 10px; font-size: 13px; }
+  body.embed .notice button { padding: 4px 10px; }
+  body.embed .sheet { max-width: none; padding: 0; }
+  body.embed textarea { min-height: 0; border: 0; border-radius: 0; padding: 10px 12px; font-size: 16px; }
+
+  @media (max-width: 520px) {
+    .bar { padding: 8px 12px; gap: 10px; }
+    .sheet { padding: 12px 10px 16px; }
+    textarea { padding: 16px; font-size: 17px; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="brand">
+
+<main id="join" class="join" hidden>
+  <form id="join-form">
     <h1>Concur</h1>
-    <p class="tagline">Write together. Stay in sync.</p>
-  </div>
-
-  <form id="ask" hidden>
-    <label for="user-name">¿Cómo te llamas?</label>
-    <div class="row">
-      <input id="user-name" maxlength="40" autocomplete="nickname" required>
-      <button type="submit">Entrar</button>
-    </div>
-    <span class="where">Solo sirve para reconocer tus ediciones en los registros del servidor.</span>
+    <p class="lead">Un documento compartido. Lo que escribas lo verán todos los que estén conectados.</p>
+    <label for="join-name">Tu nombre</label>
+    <input id="join-name" maxlength="40" autocomplete="nickname" required>
+    <p class="hint">Así te verán los demás.</p>
+    <button type="submit" class="main">Empezar a escribir</button>
   </form>
+</main>
 
-  <section id="editor" hidden>
-    <div class="head">
-      <strong id="hello"></strong>
-      <span class="badge" id="badge"></span>
+<div id="app" class="app" hidden>
+  <header class="bar">
+    <span class="brand">Concur</span>
+    <div class="bar-end">
+      <span id="sync" class="sync" role="status"><span class="dot" aria-hidden="true"></span><span id="sync-text">Conectando…</span></span>
+      <div id="people" class="people"></div>
+      <button id="me" class="me" type="button" aria-haspopup="dialog"></button>
     </div>
-    <textarea id="area" spellcheck="false" placeholder="Escribe aquí…"></textarea>
-    <div class="where">
-      <label>servidor <select id="server" aria-label="Servidor al que está conectado este cliente"></select></label>
-      · <button type="button" class="link" id="rename">cambiar nombre</button>
-      · <a id="mine" target="_blank">mis ediciones</a>
-    </div>
-  </section>
-
-  <span id="status" role="status"></span>
+  </header>
+  <div id="notice" class="notice" hidden>
+    <p id="notice-text"></p>
+    <button id="notice-action" type="button" class="main" hidden>Cambiar de servidor</button>
+  </div>
+  <div class="sheet">
+    <textarea id="area" spellcheck="false" placeholder="Empieza a escribir…" aria-label="Documento compartido"></textarea>
+  </div>
 </div>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form id="settings-form" method="dialog">
+    <h2 id="settings-title">Tus ajustes</h2>
+    <div class="field">
+      <label for="set-name">Nombre</label>
+      <input id="set-name" maxlength="40" required>
+      <p class="hint">Así te ven los demás, y así aparecen tus ediciones en la historia.</p>
+    </div>
+    <div class="field">
+      <label for="set-server">Servidor</label>
+      <select id="set-server"></select>
+      <p class="hint">El sistema te asignó uno. Cámbialo solo para hacer pruebas.</p>
+    </div>
+    <a id="mine" target="_blank">Ver mis ediciones en la historia</a>
+    <div class="dialog-actions">
+      <button type="submit" value="cancel" class="quiet" formnovalidate>Cancelar</button>
+      <button type="submit" value="save" class="main">Guardar</button>
+    </div>
+  </form>
+</dialog>
 
 <script>
 "use strict";
 
-// Cliente de un solo documento: este dispositivo no guarda el documento, edita a
-// través de una réplica del servidor y consulta su estado cada 500 ms. La réplica
-// la asigna el servidor por turnos, y puede cambiarse después (desde aquí o desde
-// el panel); el cambio se avisa en la respuesta al latido.
+// Cliente de Concur: un editor que escribe a través de una réplica del servidor.
+// No guarda el documento: lo pide a su réplica cada 500 ms y le envía cada cambio.
+// La réplica la asigna el servidor por turnos; el latido (cada segundo) avisa de que
+// este cliente sigue aquí y devuelve qué réplica debe usar (otra, si lo movieron).
 //
-// Réplica, nombre e id se guardan por pestaña (sessionStorage): cada pestaña es un
-// cliente distinto, y recargar no cambia nada. localStorage solo recuerda el último
-// nombre usado, para proponerlo en una pestaña nueva. Los clientes de prueba del
-// panel (?embed=1) reciben id, nombre y réplica por la URL y no guardan nada, porque
-// todos los iframes de una pestaña comparten el mismo sessionStorage.
+// Nombre, id y réplica se guardan por pestaña (sessionStorage): cada pestaña es un
+// cliente distinto. Los clientes de prueba del panel (?embed=1) reciben id y nombre
+// por la URL y no guardan nada, porque los marcos de una pestaña comparten ese almacén.
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const embedded = params.get("embed") === "1";
 const KEY = "concur.replica";
 const USER_KEY = "concur.user";
 const ID_KEY = "concur.client";
-const params = new URLSearchParams(location.search);
-const embedded = params.get("embed") === "1";
-const area = document.getElementById("area");
-const serverSel = document.getElementById("server");
+const area = $("area");
+if (embedded) document.body.classList.add("embed");
+
 let replica = null;
 let user = embedded ? params.get("user") : sessionStorage.getItem(USER_KEY);
 // crypto.randomUUID solo existe en https o localhost; en la red local se sirve por http.
 const clientId = (embedded && params.get("id")) || sessionStorage.getItem(ID_KEY) || Math.random().toString(36).slice(2, 12);
 if (!embedded) sessionStorage.setItem(ID_KEY, clientId);
-if (embedded) document.body.classList.add("embed");
+
+// Lo último que se sabe de la conexión. De aquí sale el estado que ve el usuario.
+let reachable = true;      // ¿responde el servidor web?
+let serverAlive = true;    // ¿vive el proceso de mi réplica?
+let serverOnline = true;   // ¿está mi réplica en red (no aislada)?
+let aliveServers = [];     // réplicas vivas, para el diálogo de ajustes
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -134,13 +224,55 @@ async function api(method, path, body) {
   return data;
 }
 
-function setStatus(text, isError = false) {
-  const el = document.getElementById("status");
-  el.textContent = text;
-  el.className = isError ? "error" : "";
+// Un fallo sin código HTTP es que no se llegó al servidor web; un 503 o un 404, que
+// mi réplica ya no atiende.
+function noteFailure(e) {
+  if (e.status === undefined) reachable = false;
+  else if (e.status === 503 || e.status === 404) serverAlive = false;
 }
 
-// Igual que en el panel: qué se quitó y qué se añadió, en puntos de código.
+// ---- Estado de los cambios -------------------------------------------------------
+// Se dice "Enviado", no "Guardado": la réplica tiene el cambio, pero el sistema no
+// promete durabilidad (si su proceso muere antes de compartirlo, se pierde).
+
+function syncState() {
+  if (!reachable) return "offline";
+  if (!serverAlive) return "dead";
+  if (pending > 0 || switching) return "sending";
+  if (!serverOnline) return "isolated";
+  return "sent";
+}
+
+function syncText(state) {
+  switch (state) {
+    case "offline": return ["Sin conexión", "No hay conexión con Concur. Se reintenta solo."];
+    case "dead": return replica
+      ? [`${replica} no responde`, `El servidor ${replica} no responde: lo que escribas ahora no se guardaría.`]
+      : ["Sin servidor", "Ningún servidor responde ahora mismo. Se reintenta solo."];
+    case "sending": return ["Enviando…", null];
+    case "isolated": return ["Sin compartir", `Tu servidor (${replica}) está aislado de los demás. Lo que escribes queda en él y se compartirá cuando se reconecte.`];
+    default: return [`Enviado a ${replica}`, null];
+  }
+}
+
+let lastState = null;
+function showSync() {
+  const state = syncState();
+  area.readOnly = switching || state === "dead" || state === "offline";
+  if (state === lastState) return;  // no repetir el aviso a los lectores de pantalla
+  lastState = state;
+  const [label, notice] = syncText(state);
+  $("sync").dataset.state = state;
+  $("sync-text").textContent = label;
+  $("notice").hidden = !notice;
+  $("notice").dataset.state = state;
+  $("notice-text").textContent = notice || "";
+  $("notice-action").hidden = state !== "dead";
+}
+
+// ---- Edición ----------------------------------------------------------------------
+
+// Qué se quitó y qué se añadió, en puntos de código (los índices del servidor).
 function diff(oldText, newText) {
   const a = Array.from(oldText), b = Array.from(newText);
   let start = 0;
@@ -149,6 +281,20 @@ function diff(oldText, newText) {
   while (end < a.length - start && end < b.length - start &&
          a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   return { start, removed: a.length - start - end, added: b.slice(start, b.length - end) };
+}
+
+// Dónde debe quedar el cursor cuando el texto cambia por otro: si el cambio fue antes
+// del cursor, se desplaza con él; si fue después, no se mueve. Así no acabas
+// escribiendo en otro sitio cuando alguien inserta delante de ti.
+function mapCursor(oldText, newText, pos) {
+  let start = 0;
+  while (start < oldText.length && start < newText.length && oldText[start] === newText[start]) start++;
+  let end = 0;
+  while (end < oldText.length - start && end < newText.length - start &&
+         oldText[oldText.length - 1 - end] === newText[newText.length - 1 - end]) end++;
+  if (pos <= start) return pos;
+  if (pos >= oldText.length - end) return pos + newText.length - oldText.length;
+  return newText.length - end;
 }
 
 let shown = "";    // último texto que el servidor y la caja acordaron
@@ -160,6 +306,7 @@ area.addEventListener("input", () => {
   const { start, removed, added } = diff(shown, next);
   shown = next;
   pending++;
+  showSync();
   queue = queue.then(async () => {
     try {
       for (let i = 0; i < removed; i++) {
@@ -169,187 +316,265 @@ area.addEventListener("input", () => {
         await api("POST", `/replicas/${replica}/insert`, { index: start + i, char: added[i], user });
       }
     } catch (e) {
-      setStatus("Error al enviar la edición: " + e.message, true);
+      noteFailure(e);  // un 400 se corrige solo: el próximo refresco trae el texto real
     } finally {
       pending--;
+      showSync();
     }
   });
 });
 
 function render(s) {
-  const badge = document.getElementById("badge");
-  badge.textContent = s.online ? "servidor conectado" : "servidor aislado";
-  badge.className = s.online ? "badge" : "badge off";
-  if (pending === 0 && area.value !== s.text) {
+  reachable = true;
+  serverAlive = s.alive;
+  serverOnline = s.online;
+  // Un servidor caído no tiene texto que mostrar: se deja el último conocido.
+  if (s.alive && pending === 0 && area.value !== s.text) {
+    const old = area.value;
     const { selectionStart: from, selectionEnd: to } = area;
     area.value = s.text;
     if (document.activeElement === area) {
-      area.setSelectionRange(Math.min(from, s.text.length), Math.min(to, s.text.length));
+      area.setSelectionRange(mapCursor(old, s.text, from), mapCursor(old, s.text, to));
     }
   }
-  if (pending === 0) shown = s.text;
+  if (s.alive && pending === 0) shown = s.text;
+  showSync();
 }
 
 let refreshing = false;
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing || !replica) return;
   refreshing = true;
   const asked = replica;
   try {
     const s = await api("GET", `/replicas/${asked}`);
     if (asked === replica) render(s);  // si cambió de servidor mientras tanto, se descarta
-    setStatus("");
   } catch (e) {
-    setStatus("Sin respuesta del servidor: " + e.message, true);
+    noteFailure(e);
+    showSync();
   } finally {
     refreshing = false;
   }
 }
 
-// Cambiar de servidor. Las ediciones se envían por posición, calculada sobre el
-// texto del servidor actual: si alguna sigue en camino y se cambia antes, caería en
-// otro texto y en otro sitio. Por eso se bloquea la caja, se espera a que salgan
-// todas y solo entonces se pasa al servidor nuevo.
+// ---- Cambiar de servidor ----------------------------------------------------------
+// Las ediciones se envían por posición, calculada sobre el texto del servidor actual:
+// si alguna sigue en camino y se cambia antes, caería en otro texto y en otro sitio.
+// Por eso se bloquea la caja, se espera a que salgan todas y solo entonces se cambia.
+
 let switching = false;
 async function switchTo(target) {
   if (switching || target === replica) return;
   switching = true;
-  area.readOnly = true;
+  showSync();
   try {
     while (pending > 0) await queue;
     replica = target;
     if (!embedded) sessionStorage.setItem(KEY, replica);
-    showServer();
+    serverAlive = true;
+    serverOnline = true;
     await refresh();
-    setStatus("Ahora escribes a través de " + replica + ".");
   } finally {
-    area.readOnly = false;
     switching = false;
+    showSync();
   }
 }
 
+// Pedir el cambio al servidor (que lo apunta) y hacerlo. Si aún no conocía a este
+// cliente (ningún latido todavía), basta con cambiar: el próximo latido lo registra.
 async function chooseServer(target) {
   try {
     await api("POST", `/clients/${clientId}/move`, { replica: target });
-    await switchTo(target);
   } catch (e) {
-    setStatus("No se pudo cambiar de servidor: " + e.message, true);
-    showServer();
+    if (e.status !== 404) throw e;
   }
+  await switchTo(target);
 }
 
-async function loadServers() {
+// Con el servidor caído, el sistema elige otro vivo por turnos, igual que al entrar.
+$("notice-action").addEventListener("click", async () => {
   try {
-    const names = (await api("GET", "/replicas")).map((s) => s.name);
-    const current = [...serverSel.options].map((o) => o.value);
-    if (names.join() !== current.join()) {
-      serverSel.textContent = "";
-      for (const n of names) serverSel.append(new Option(n, n));
-    }
-    showServer();
-  } catch (e) { /* refresh() ya avisa */ }
-}
-
-function showServer() {
-  if (![...serverSel.options].some((o) => o.value === replica)) serverSel.append(new Option(replica, replica));
-  serverSel.value = replica;
-}
-
-// ?replica=x elige la réplica inicial. Si no, se reutiliza la que el servidor
-// asignó antes a esta pestaña, o se pide una nueva si ya no existe.
-async function pickReplica() {
-  const forced = params.get("replica");
-  if (forced) return forced;
-  const saved = sessionStorage.getItem(KEY);
-  if (saved) {
-    try {
-      await api("GET", `/replicas/${saved}`);
-      return saved;
-    } catch (e) {
-      if (e.status !== 404) throw e;  // servidor caído: no se cambia de réplica
-    }
-  }
-  const { replica: assigned } = await api("POST", "/assign");
-  sessionStorage.setItem(KEY, assigned);
-  return assigned;
-}
-
-function showUser() {
-  document.getElementById("hello").textContent = user;
-  document.getElementById("mine").href = "/history?user=" + encodeURIComponent(user);
-}
-
-let started = false;
-async function start() {
-  try {
-    replica = await pickReplica();
+    const { replica: target } = await api("POST", "/assign");
+    await chooseServer(target);
   } catch (e) {
-    setStatus("Sin respuesta del servidor; reintentando…", true);
-    setTimeout(start, 2000);
-    return;
+    $("notice-text").textContent = e.status === 503
+      ? "Ningún servidor responde ahora mismo."
+      : "No se pudo cambiar de servidor: " + e.message;
   }
-  started = true;
-  document.getElementById("editor").hidden = false;
-  showUser();
-  await loadServers();
-  refresh();
-  setInterval(refresh, 500);
-  heartbeat();
-  setInterval(heartbeat, 1000);
-  setInterval(loadServers, 3000);  // por si se crean servidores nuevos
-}
+});
 
-// Latido: "sigo aquí, usando esta réplica". El servidor olvida a quien deja de
-// mandarlo, y en la respuesta dice qué réplica debe usar (otra, si lo movieron).
+// Latido: "sigo aquí, usando esta réplica". La respuesta dice qué réplica usar.
 async function heartbeat() {
   const from = replica;
   try {
     const { replica: target } = await api("POST", `/replicas/${from}/heartbeat`, { client: clientId, user });
-    if (target !== from && from === replica) {
-      setStatus("El panel te ha movido a " + target + ".");
-      await switchTo(target);
-    }
+    reachable = true;
+    if (target !== from && from === replica) await switchTo(target);
   } catch (e) {
-    // Si falla, refresh() ya avisa de que no hay respuesta del servidor.
+    noteFailure(e);
+    showSync();
   }
 }
 
-serverSel.addEventListener("change", () => chooseServer(serverSel.value));
+// ---- Quién más está ---------------------------------------------------------------
 
-document.getElementById("ask").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = document.getElementById("user-name").value.trim();
-  if (!name) return;
+const COLORS = ["#3b6ea8", "#7a5ba6", "#a0563b", "#2f7d5b", "#8c6a1f", "#9a3f6b"];
+function colorOf(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+function initial(name) {
+  return (Array.from(name.trim())[0] || "?").toUpperCase();
+}
+
+let peopleKey = null;
+function renderPeople(others) {
+  const key = JSON.stringify(others);
+  if (key === peopleKey) return;
+  peopleKey = key;
+  const box = $("people");
+  box.textContent = "";
+  for (const p of others.slice(0, 4)) {
+    const a = document.createElement("span");
+    a.className = "avatar";
+    a.style.background = colorOf(p.user);
+    a.textContent = initial(p.user);
+    a.title = `${p.user}, en ${p.replica}`;
+    box.append(a);
+  }
+  if (others.length > 4) {
+    const more = document.createElement("span");
+    more.className = "avatar more";
+    more.textContent = "+" + (others.length - 4);
+    more.title = others.slice(4).map((p) => p.user).join(", ");
+    box.append(more);
+  }
+  box.setAttribute("aria-label", others.length
+    ? `También editando: ${others.map((p) => p.user).join(", ")}`
+    : "Nadie más está editando");
+}
+
+async function loadPeople() {
+  try {
+    const states = await api("GET", "/replicas");
+    reachable = true;
+    aliveServers = states.filter((s) => s.alive).map((s) => s.name);
+    const others = [];
+    for (const s of states) {
+      for (const c of s.clients) if (c.id !== clientId) others.push({ user: c.user, replica: s.name });
+    }
+    renderPeople(others);
+  } catch (e) {
+    noteFailure(e);
+    showSync();
+  }
+}
+
+// ---- Nombre y ajustes -------------------------------------------------------------
+
+function showUser() {
+  const me = $("me");
+  me.textContent = initial(user);
+  me.style.background = colorOf(user);
+  me.title = `${user}: cambiar nombre o servidor`;
+  me.setAttribute("aria-label", `Tus ajustes (${user})`);
+}
+
+function setUser(name) {
   user = name;
   if (!embedded) {
     sessionStorage.setItem(USER_KEY, user);
-    localStorage.setItem(USER_KEY, user);
+    localStorage.setItem(USER_KEY, user);  // para proponerlo en la próxima pestaña
   }
-  document.getElementById("ask").hidden = true;
-  if (started) {
-    showUser();  // el nombre nuevo viaja en el próximo latido y en las próximas ediciones
-    document.getElementById("editor").hidden = false;
-  } else {
-    start();
-  }
+  showUser();
+}
+
+$("me").addEventListener("click", () => {
+  $("set-name").value = user;
+  const sel = $("set-server");
+  sel.textContent = "";
+  const names = aliveServers.includes(replica) ? aliveServers : [replica, ...aliveServers];
+  for (const n of names) sel.append(new Option(n === replica ? `${n} (el actual)` : n, n));
+  sel.value = replica;
+  $("mine").href = "/history?user=" + encodeURIComponent(user);
+  $("settings").returnValue = "";  // Esc no lo cambia: que no quede el "save" de la vez anterior
+  $("settings").showModal();
 });
 
-document.getElementById("rename").addEventListener("click", () => {
-  const input = document.getElementById("user-name");
-  input.value = user;
-  document.getElementById("editor").hidden = true;
-  document.getElementById("ask").hidden = false;
-  input.focus();
-  input.select();
+$("settings").addEventListener("close", async () => {
+  if ($("settings").returnValue !== "save") return;
+  const name = $("set-name").value.trim();
+  if (name && name !== user) {
+    setUser(name);
+    heartbeat();  // que los demás vean el nombre nuevo cuanto antes
+  }
+  const target = $("set-server").value;
+  if (target && target !== replica) await chooseServer(target);
+});
+
+// ---- Arranque ---------------------------------------------------------------------
+
+// ?replica=x elige la réplica inicial (útil para pruebas). Si no, se reutiliza la
+// que el servidor asignó antes a esta pestaña, o se pide una nueva por turnos.
+async function pickReplica() {
+  const forced = params.get("replica");
+  if (forced) return forced;
+  if (!embedded) {
+    const saved = sessionStorage.getItem(KEY);
+    if (saved) {
+      try {
+        const s = await api("GET", `/replicas/${saved}`);
+        if (s.alive) return saved;
+      } catch (e) {
+        if (e.status !== 404) throw e;  // sin conexión: no se cambia de réplica
+      }
+    }
+  }
+  const { replica: assigned } = await api("POST", "/assign");
+  if (!embedded) sessionStorage.setItem(KEY, assigned);
+  return assigned;
+}
+
+async function start() {
+  try {
+    replica = await pickReplica();
+  } catch (e) {
+    $("join").hidden = true;
+    $("app").hidden = false;
+    noteFailure(e);
+    showSync();
+    setTimeout(start, 2000);
+    return;
+  }
+  $("join").hidden = true;
+  $("app").hidden = false;
+  showUser();
+  await refresh();
+  area.focus();  // a escribir directamente (también en un cliente de prueba recién creado)
+  setInterval(refresh, 500);
+  heartbeat();
+  setInterval(heartbeat, 1000);
+  if (!embedded) {
+    loadPeople();
+    setInterval(loadPeople, 2000);
+  }
+}
+
+$("join-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("join-name").value.trim();
+  if (!name) return;
+  setUser(name);
+  start();
 });
 
 if (user) {
   start();
 } else {
-  document.getElementById("ask").hidden = false;
-  const input = document.getElementById("user-name");
-  input.value = localStorage.getItem(USER_KEY) || "";
-  input.focus();
+  $("join").hidden = false;
+  $("join-name").value = localStorage.getItem(USER_KEY) || "";
+  $("join-name").focus();
 }
 </script>
 </body>
