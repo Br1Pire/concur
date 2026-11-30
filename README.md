@@ -26,13 +26,16 @@ desplazada, aunque todos los servidores acaban con el mismo texto). Los detalles
 
 - Linux (probado en Ubuntu 24.04 sobre WSL2) con Python 3.12 y el módulo `venv`
   (`sudo apt install python3.12-venv`).
-- Conexión a internet solo para instalar las dependencias.
+- `git`, para descargar el repositorio.
+- Conexión a internet solo para descargar el repositorio e instalar las dependencias.
 
 ## Instalación
 
-Desde la raíz del repositorio:
+Se descarga el repositorio y, desde su raíz, se crea el entorno virtual:
 
 ```sh
+git clone https://github.com/Br1Pire/concur.git
+cd concur
 python3 -m venv ~/.venvs/concur
 source ~/.venvs/concur/bin/activate
 pip install -r requirements.txt
