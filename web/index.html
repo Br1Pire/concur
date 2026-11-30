@@ -6,178 +6,230 @@
 <title>Concur · Panel de servidores</title>
 <style>
   :root {
-    --bg: #eef1f4; --surface: #ffffff; --ink: #17212b; --muted: #566273; --line: #d3d9e1;
-    --net: #0f6e6e; --net-soft: #dcefee;      /* servidor en red */
-    --cut: #b7791f; --cut-soft: #fbf0dc;      /* aislado de la red */
-    --dead: #8a94a3; --dead-soft: #e6e9ee;    /* proceso apagado */
+    --bg: #eef1f4; --surface: #ffffff; --ink: #17212b; --muted: #5b6676; --line: #d6dce3;
+    --net: #0f6e6e; --cut: #a46a12; --dead: #8a94a3; --bad: #b4372f;
+    --net-soft: #dcefee; --cut-soft: #fbf0dc; --dead-soft: #e6e9ee;
     --focus: #2457d6;
     --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #141c24; --surface: #1c2631; --ink: #e6ebf1; --muted: #9aa6b5; --line: #2e3a48;
-      --net: #4fc1bd; --net-soft: #183a3b;
-      --cut: #e6a94a; --cut-soft: #3b2f1b;
-      --dead: #7d8796; --dead-soft: #26303b;
+      --net: #4fc1bd; --cut: #e6a94a; --dead: #7d8796; --bad: #f08a80;
+      --net-soft: #183a3b; --cut-soft: #3b2f1b; --dead-soft: #26303b;
       --focus: #7aa2ff;
     }
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
-    font: 15px/1.55 system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  .page { max-width: 1180px; margin: 0 auto; padding: 28px 20px 48px; }
-  button, select, a { font: inherit; }
+  button, input, select { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  [hidden] { display: none !important; }
   a { color: var(--net); }
+  h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 
-  /* Cabecera: marca a la izquierda, acciones globales a la derecha. */
-  .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-  .brand h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.015em; }
-  .brand p { margin: 2px 0 0; color: var(--muted); max-width: 62ch; }
-  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-
+  /* Botones: principal (relleno), normal (borde), discreto (solo texto), peligro. */
   button {
-    padding: 7px 13px; border-radius: 7px; cursor: pointer; line-height: 1.3;
-    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    cursor: pointer; border-radius: 8px; padding: 7px 13px; line-height: 1.3;
+    border: 1px solid var(--line); background: var(--surface);
   }
-  button:hover:not(:disabled) { border-color: var(--ink); }
+  button:hover { border-color: var(--ink); }
   button.main { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-  button.danger:hover:not(:disabled) { border-color: #b4372f; color: #b4372f; }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  .linkish { color: var(--net); text-decoration: underline; text-underline-offset: 2px; }
+  button.quiet { border-color: transparent; background: none; color: var(--muted); padding-inline: 8px; }
+  button.quiet:hover { color: var(--ink); }
+  button.danger { color: var(--bad); }
+  button.danger:hover { border-color: var(--bad); }
+  button.small { padding: 4px 10px; font-size: 14px; }
+  .linkish { border: 0; background: none; padding: 0; color: var(--net); text-decoration: underline; text-underline-offset: 2px; }
 
-  /* La red: lo primero que se lee. Conectados en una línea, aislados y apagados aparte. */
-  .network {
-    margin-top: 22px; padding: 18px 20px; background: var(--surface);
-    border: 1px solid var(--line); border-radius: 12px;
+  /* Cabecera fija: qué es esto, si los servidores coinciden y los accesos generales. */
+  .top {
+    position: sticky; top: 0; z-index: 10; background: var(--surface);
+    border-bottom: 1px solid var(--line); padding: 12px 24px;
   }
-  .verdict { margin: 0 0 14px; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
-  .verdict.ok { color: var(--net); }
-  .verdict.busy { color: var(--cut); }
-  .topo { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
-  .group { display: flex; align-items: flex-start; flex-wrap: wrap; }
-  .station {
-    display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 76px;
-    background: none; border: 0; padding: 2px 6px; border-radius: 8px; color: var(--ink);
-  }
-  .station:hover { background: var(--bg); }
-  .node {
-    width: 22px; height: 22px; border-radius: 50%; background: var(--net);
-    box-shadow: 0 0 0 4px var(--net-soft);
-  }
-  .station.cut .node { background: var(--cut); box-shadow: 0 0 0 4px var(--cut-soft); }
-  .station.dead .node { background: transparent; border: 2px solid var(--dead); box-shadow: none; }
-  .station strong { font-size: 14px; }
-  .station small { color: var(--muted); font-size: 12px; }
-  .wire { width: 34px; height: 2px; background: var(--net); margin-top: 12px; flex: none; }
-  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; color: var(--muted); font-size: 13px; }
-  .legend span::before {
-    content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-    margin-right: 6px; vertical-align: -1px; background: var(--net);
-  }
-  .legend .l-cut::before { background: var(--cut); }
-  .legend .l-dead::before { background: transparent; border: 2px solid var(--dead); width: 6px; height: 6px; }
+  .top-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .top h1 { font-size: 19px; }
+  .top h1 span { font-weight: 400; color: var(--muted); margin-left: 2px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .top-actions a { padding: 7px 8px; }
+  .verdict { margin: 6px 0 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .verdict .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dead); flex: none; }
+  .verdict[data-state="ok"] { color: var(--net); }
+  .verdict[data-state="ok"] .dot { background: var(--net); }
+  .verdict[data-state="busy"] { color: var(--cut); }
+  .verdict[data-state="busy"] .dot { background: var(--cut); }
+  .verdict .extra { font-weight: 400; color: var(--muted); }
 
-  #status { display: block; min-height: 1.5em; margin: 14px 2px 0; color: var(--muted); font-size: 14px; }
-  #status.error { color: #b4372f; }
-
-  /* Servidores: la franja izquierda dice su estado. */
-  .servers {
-    margin-top: 10px; display: grid; gap: 16px;
-    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  /* El banco de pruebas: servidores a la izquierda, clientes a la derecha, a la vez. */
+  .bench {
+    display: grid; gap: 28px; padding: 22px 24px 48px; max-width: 1440px; margin: 0 auto;
+    grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr); align-items: start;
   }
+  .col-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; min-height: 36px; }
+  .col-head h2 { font-size: 17px; }
+  .col-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); margin-right: 6px; cursor: pointer; }
+  .col-tools a { font-size: 14px; padding: 0 6px; }
+
+  /* Un servidor por fila: las copias quedan una debajo de otra para compararlas. */
+  .servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .server {
-    background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--net);
-    border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
-    scroll-margin-top: 16px;
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--net);
+    border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
   }
-  .server.cut { border-left-color: var(--cut); }
-  .server.dead { border-left-color: var(--dead); }
-  .server.flash { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .server-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .server-head h2 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
-  .state { font-size: 13px; font-weight: 600; padding: 1px 10px; border-radius: 999px; background: var(--net-soft); color: var(--net); }
-  .cut .state { background: var(--cut-soft); color: var(--cut); }
-  .dead .state { background: var(--dead-soft); color: var(--dead); }
+  .server[data-state="cut"] { border-left-color: var(--cut); }
+  .server[data-state="dead"] { border-left-color: var(--dead); }
+  .srv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .srv-head h3 { font-size: 16px; }
+  .state { font-size: 13px; font-weight: 600; padding: 0 9px; border-radius: 999px; background: var(--net-soft); color: var(--net); }
+  [data-state="cut"] .state { background: var(--cut-soft); color: var(--cut); }
+  [data-state="dead"] .state { background: var(--dead-soft); color: var(--dead); }
+  .srv-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .srv-actions a { font-size: 14px; padding: 0 4px; }
   .doc {
-    margin: 0; min-height: 64px; max-height: 220px; overflow: auto; padding: 10px 12px;
-    white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; background: var(--bg);
+    margin: 0; min-height: 2.6em; max-height: 9em; overflow: auto; padding: 8px 10px;
+    white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 7px; background: var(--bg);
     font: 14px/1.55 var(--mono);
   }
   .doc:empty::before { content: "Documento vacío"; color: var(--muted); font-family: system-ui, sans-serif; }
-  .note { margin: 0; font-size: 13px; color: var(--cut); }
-  .dead .note { color: var(--muted); }
-  .clients h3 { margin: 0; font-size: 14px; font-weight: 600; }
-  .clients ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-  .clients li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .clients .none { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
-  select {
-    font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line);
-    background: var(--surface); color: var(--ink);
+  .note { margin: 0; font-size: 14px; color: var(--cut); }
+  [data-state="dead"] .note { color: var(--muted); }
+  .people { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+  .people .label { color: var(--muted); margin-right: 2px; }
+  .tech { margin: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .tech code { font-family: var(--mono); overflow-wrap: anywhere; }
+
+  /* Fichas de cliente: al pulsarlas, a dónde moverlas. */
+  .chip { position: relative; }
+  .chip summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    padding: 2px 10px 2px 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
   }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); }
-  .actions a { margin-left: auto; font-size: 14px; }
-  .ids { color: var(--muted); font-size: 12px; }
-  .ids code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .chip summary::-webkit-details-marker { display: none; }
+  .chip summary:hover, .chip[open] summary { border-color: var(--ink); }
+  .ini {
+    width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center;
+    color: #fff; font-size: 12px; font-weight: 700; flex: none;
+  }
+  .menu {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; min-width: 180px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px;
+    box-shadow: 0 8px 24px rgb(10 16 22 / 0.14); display: flex; flex-direction: column;
+  }
+  .menu p { margin: 4px 8px 4px; font-size: 13px; color: var(--muted); }
+  .menu button, .menu a {
+    text-align: left; border: 0; background: none; border-radius: 6px; padding: 6px 8px; font-size: 14px;
+    color: var(--ink); text-decoration: none;
+  }
+  .menu button:hover, .menu a:hover { background: var(--bg); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 
-  /* Clientes de prueba, debajo. */
-  #testers-wrap { margin-top: 30px; }
-  #testers-wrap h2 { margin: 0; font-size: 18px; }
-  #testers-wrap p { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
-  #testers { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin-top: 12px; }
+  /* Clientes de prueba. */
+  .empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 16px 18px; color: var(--muted); }
+  .empty p { margin: 0 0 6px; }
+  .empty p:last-child { margin: 0; }
+  .testers { display: flex; flex-direction: column; gap: 12px; }
   .tester { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .tester-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  .tester iframe { width: 100%; height: 300px; border: 0; display: block; background: var(--bg); }
-  [hidden] { display: none !important; }
+  .tester-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); }
+  .tester-head strong { font-size: 15px; }
+  .tester-at { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+  .tester-at select { padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; }
+  .tester iframe { display: block; width: 100%; height: 170px; border: 0; background: var(--surface); }
 
-  @media (max-width: 560px) {
-    .page { padding: 18px 12px 36px; }
-    .servers { grid-template-columns: 1fr; }
+  /* Avisos breves de lo que acaba de pasar. */
+  .toasts { position: fixed; left: 24px; bottom: 20px; z-index: 20; display: flex; flex-direction: column; gap: 8px; max-width: min(460px, calc(100% - 48px)); }
+  .toast { background: var(--ink); color: var(--bg); border-radius: 9px; padding: 10px 14px; font-size: 14px; }
+
+  /* Conectar un móvil. */
+  dialog {
+    width: min(460px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px;
+    padding: 22px; background: var(--surface); color: var(--ink);
+  }
+  dialog::backdrop { background: rgb(10 16 22 / 0.45); }
+  dialog h2 { font-size: 19px; margin-bottom: 6px; }
+  dialog p { margin: 0 0 12px; color: var(--muted); }
+  .qr { background: #fff; border-radius: 10px; padding: 10px; width: 220px; margin: 6px auto 14px; }
+  .qr svg { display: block; width: 100%; height: auto; }
+  .copy-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .copy-row .url {
+    flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; background: var(--bg);
+    font: 13px/1.4 var(--mono); overflow-wrap: anywhere; user-select: all;
+  }
+  .dialog-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+  @media (max-width: 980px) {
+    .bench { grid-template-columns: 1fr; padding: 16px; }
+    .top { padding: 10px 16px; }
   }
 </style>
 </head>
 <body>
-<div class="page">
-  <header class="top">
-    <div class="brand">
-      <h1>Concur · Panel de servidores</h1>
-      <p>Cada servidor guarda una copia completa del documento. Se escribe desde los clientes: en otra pestaña, en otro dispositivo o con un cliente de prueba de este panel.</p>
-    </div>
-    <div class="tools">
-      <button id="open-client" type="button" class="main">Abrir un cliente</button>
-      <button id="add-server" type="button">Crear servidor</button>
-      <button id="sync-now" type="button">Sincronizar ahora</button>
-      <a href="/history" target="_blank" class="linkish">Historia</a>
-    </div>
-  </header>
 
-  <section class="network" aria-label="Estado de la red">
-    <p class="verdict" id="verdict">Conectando con el servidor…</p>
-    <div class="topo" id="topo"></div>
-    <div class="legend">
-      <span>en red: intercambia cambios con los demás</span>
-      <span class="l-cut">aislado: atiende a sus clientes, pero no envía ni recibe</span>
-      <span class="l-dead">apagado: su proceso murió</span>
+<header class="top">
+  <div class="top-row">
+    <h1>Concur <span>Panel de servidores</span></h1>
+    <nav class="top-actions">
+      <button id="connect-btn" type="button" hidden>Conectar un móvil</button>
+      <a href="/history" target="_blank">Historia</a>
+    </nav>
+  </div>
+  <p id="verdict" class="verdict" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="verdict-text">Conectando…</span></p>
+</header>
+
+<main class="bench">
+  <section aria-labelledby="servers-title">
+    <div class="col-head">
+      <h2 id="servers-title">Servidores</h2>
+      <div class="col-tools">
+        <label class="check"><input type="checkbox" id="details"> Identidades y vectores</label>
+        <button id="sync-now" type="button" class="quiet" title="Una ronda de intercambio ahora, sin esperar a la siguiente">Sincronizar ahora</button>
+        <button id="add-server" type="button">Nuevo servidor</button>
+      </div>
     </div>
+    <ol id="servers" class="servers"></ol>
   </section>
 
-  <span id="status" role="status"></span>
-
-  <main class="servers" id="replicas" aria-label="Servidores"></main>
-
-  <section id="testers-wrap" hidden>
-    <h2>Clientes de prueba</h2>
-    <p>Editores conectados a un servidor desde este panel. Cerrarlo mata el cliente: deja de mandar latidos y desaparece de su servidor en unos segundos.</p>
-    <div id="testers"></div>
+  <section aria-labelledby="clients-title">
+    <div class="col-head">
+      <h2 id="clients-title">Clientes de prueba</h2>
+      <div class="col-tools">
+        <a href="/client" target="_blank">Abrir en otra pestaña</a>
+        <button id="add-client" type="button" class="main">Nuevo cliente</button>
+      </div>
+    </div>
+    <div id="testers-empty" class="empty">
+      <p>Crea un cliente para escribir desde aquí y ver al momento cómo llega a cada servidor.</p>
+      <p>Cada cliente nuevo se conecta a un servidor por turnos, igual que uno de verdad.<span id="empty-connect" hidden> También puedes <button type="button" class="linkish" id="empty-connect-btn">conectar un móvil</button>.</span></p>
+    </div>
+    <div id="testers" class="testers"></div>
   </section>
-</div>
+</main>
+
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
+<dialog id="connect" aria-labelledby="connect-title">
+  <h2 id="connect-title">Conectar un móvil</h2>
+  <p>Escanea el código con un móvil en la misma wifi, o abre la dirección en otro dispositivo.</p>
+  <div id="qr" class="qr" role="img" aria-label="Código QR con la dirección del cliente"></div>
+  <div class="copy-row">
+    <code id="connect-url" class="url"></code>
+    <button id="copy-url" type="button">Copiar</button>
+  </div>
+  <p>Sin contraseña: cualquiera en esta red puede leer y editar.</p>
+  <form method="dialog" class="dialog-actions"><button class="main" autofocus>Listo</button></form>
+</dialog>
 
 <script>
 "use strict";
 
-const cards = {}; // nombre de réplica -> { el, doc, ... }
+// Panel de servidores: muestra cada réplica (su copia del documento, su estado y sus
+// clientes) y permite provocar fallos (aislar, matar, arrancar de nuevo) y crear
+// clientes de prueba para ver el efecto a la vez. Consulta el estado cada 500 ms.
+
+const $ = (id) => document.getElementById(id);
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -190,297 +242,401 @@ async function api(method, path, body) {
   return data;
 }
 
-function setStatus(text, isError = false) {
-  const el = document.getElementById("status");
-  el.textContent = text;
-  el.className = isError ? "error" : "";
+// Cambiar el texto solo si es distinto: no se pierde la selección ni el scroll.
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
 }
 
-// "en red", "aislado" o "apagado": las tres situaciones de un servidor.
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = text;
+  const box = $("toasts");
+  box.append(t);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => t.remove(), 5000);
+}
+
+const COLORS = ["#3b6ea8", "#7a5ba6", "#a0563b", "#2f7d5b", "#8c6a1f", "#9a3f6b"];
+function colorOf(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+function initialBadge(name) {
+  const s = document.createElement("span");
+  s.className = "ini";
+  s.style.background = colorOf(name);
+  s.textContent = (Array.from(name.trim())[0] || "?").toUpperCase();
+  s.setAttribute("aria-hidden", "true");
+  return s;
+}
+
+// ---- Estado de un servidor -------------------------------------------------------
+// En red: intercambia cambios. Aislado: atiende a sus clientes, pero no envía ni
+// recibe (una partición). Caído: su proceso murió y su copia se perdió con él.
+
 function stateOf(s) {
   if (!s.alive) return "dead";
   return s.online ? "net" : "cut";
 }
-const STATE_LABEL = { net: "en red", cut: "aislado", dead: "apagado" };
+const STATE_LABEL = { net: "en red", cut: "aislado", dead: "caído" };
+const NOTE = {
+  cut: "Sus clientes siguen escribiendo, pero solo entre ellos. Lo nuevo se compartirá al reconectar.",
+  dead: "Su proceso murió y su copia del documento con él. Sus clientes no pueden escribir hasta pasar a otro servidor.",
+};
 
-function makeCard(name) {
-  const el = document.createElement("section");
-  el.className = "server";
-  el.id = "srv-" + name;
-  el.innerHTML = `
-    <div class="server-head"><h2></h2><span class="state"></span></div>
-    <pre class="doc" aria-label="Documento en este servidor"></pre>
-    <p class="note" hidden></p>
-    <div class="clients"></div>
-    <div class="actions">
-      <button type="button" class="toggle"></button>
-      <button type="button" class="tester-btn">Cliente de prueba aquí</button>
-      <button type="button" class="life"></button>
-      <a target="_blank">Ver log</a>
-    </div>
-    <div class="ids"></div>`;
-  el.querySelector("h2").textContent = name;
-  el.querySelector(".actions a").href = "/history?replica=" + encodeURIComponent(name);
-  const card = {
-    name, el,
-    doc: el.querySelector(".doc"),
-    note: el.querySelector(".note"),
-    clients: el.querySelector(".clients"),
-    badge: el.querySelector(".state"),
-    ids: el.querySelector(".ids"),
-    button: el.querySelector("button.toggle"),
-    tester: el.querySelector("button.tester-btn"),
-    life: el.querySelector("button.life"),
-    online: true,
-    alive: true,
-    clientsKey: null,  // para no redibujar la lista (y sus selectores) si no cambió
-  };
-  card.button.addEventListener("click", () => toggle(card));
-  card.tester.addEventListener("click", () => addTester(name));
-  card.life.addEventListener("click", () => lifecycle(card));
-  document.getElementById("replicas").append(el);
-  return card;
-}
-
-// Aislar = cortar la red de este servidor con los demás (una partición). Sigue
-// atendiendo a sus clientes, pero no envía ni recibe cambios hasta reconectar.
-async function toggle(card) {
-  try {
-    if (card.online) {
-      await api("POST", `/replicas/${card.name}/offline`);
-      setStatus(`${card.name} está aislado: sus clientes siguen escribiendo, pero solo entre ellos.`);
-    } else {
-      const state = await api("POST", `/replicas/${card.name}/online`);
-      setStatus(`${card.name} se reconectó y recibió ${state.received} operaciones.`);
-    }
-    await refresh();
-  } catch (e) {
-    setStatus("Error: " + e.message, true);
-  }
-}
-
-// Apagar mata el proceso del servidor de golpe (como kill -9): sus clientes se quedan
-// sin servicio hasta que se les mueva. Volver a arrancar crea un proceso nuevo, vacío
-// y con otra identidad de autor, que recupera el documento de los demás (F1).
-async function lifecycle(card) {
-  try {
-    if (card.alive) {
-      await api("POST", `/replicas/${card.name}/kill`);
-      setStatus(`${card.name} apagado de golpe. Sus clientes ya no pueden escribir: muévelos a otro servidor.`);
-    } else {
-      const s = await api("POST", `/replicas/${card.name}/restart`);
-      setStatus(`${card.name} arrancó vacío con identidad ${s.id}; se pondrá al día en la próxima ronda.`);
-    }
-    await refresh();
-  } catch (e) {
-    setStatus("Error: " + e.message, true);
-  }
-}
-
-// Lista de clientes de un servidor, cada uno con un selector para moverlo a otro.
-function renderClients(card, clients, names) {
-  const key = JSON.stringify(clients) + "|" + names.join();
-  if (card.clientsKey === key) return;
-  card.clientsKey = key;
-  card.clients.innerHTML = "<h3>Clientes</h3>";
-  if (!clients.length) {
-    const p = document.createElement("p");
-    p.className = "none";
-    p.textContent = "Ninguno conectado.";
-    card.clients.append(p);
-    return;
-  }
-  const ul = document.createElement("ul");
-  for (const c of clients) {
-    const li = document.createElement("li");
-    const who = document.createElement("span");
-    who.textContent = c.user;
-    who.title = "id " + c.id;
-    const sel = document.createElement("select");
-    sel.setAttribute("aria-label", "Mover a " + c.user + " a otro servidor");
-    sel.append(new Option("mover a…", ""));
-    for (const n of names) if (n !== card.name) sel.append(new Option(n, n));
-    sel.addEventListener("change", () => moveClient(c, sel.value));
-    li.append(who, sel);
-    ul.append(li);
-  }
-  card.clients.append(ul);
-}
-
-async function moveClient(client, target) {
-  if (!target) return;
-  try {
-    await api("POST", `/clients/${client.id}/move`, { replica: target });
-    setStatus(`${client.user} pasará a ${target} en su próximo latido (hasta 1 s).`);
-  } catch (e) {
-    setStatus("No se pudo mover: " + e.message, true);
-  }
-}
-
-let testers = 0;
-function addTester(replica) {
-  testers++;
-  const id = "prueba" + Math.random().toString(36).slice(2, 8);
-  const user = "prueba-" + testers;
-  const box = document.createElement("div");
-  box.className = "tester";
-  box.innerHTML = `<div class="tester-head"><strong></strong><button type="button" class="danger">Cerrar (matar cliente)</button></div><iframe></iframe>`;
-  box.querySelector("strong").textContent = user;
-  box.querySelector("iframe").title = "Cliente de prueba " + user;
-  box.querySelector("iframe").src = "/client?" + new URLSearchParams({ embed: "1", id, user, replica });
-  box.querySelector("button").addEventListener("click", () => {
-    box.remove();
-    document.getElementById("testers-wrap").hidden = !document.getElementById("testers").children.length;
-    setStatus(`${user} cerrado: desaparecerá de su servidor cuando caduque su último latido (3 s).`);
-  });
-  document.getElementById("testers").append(box);
-  document.getElementById("testers-wrap").hidden = false;
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "nearest" });
-}
-
-// Resumen de convergencia (G3): ¿los servidores que se hablan tienen el mismo texto?
-function verdict(states) {
+// ¿Los servidores que se hablan tienen el mismo texto? Es la convergencia (G3).
+function renderVerdict(states) {
   const net = states.filter((s) => stateOf(s) === "net");
   const cut = states.filter((s) => stateOf(s) === "cut").map((s) => s.name);
   const dead = states.filter((s) => stateOf(s) === "dead").map((s) => s.name);
-  const el = document.getElementById("verdict");
-  let text;
+  let text, state;
   if (!net.length) {
-    text = "Ningún servidor está en red.";
-    el.className = "verdict busy";
+    [text, state] = ["Ningún servidor está en red.", "busy"];
   } else if (new Set(net.map((s) => s.text)).size === 1) {
-    text = net.length === 1 ? "Un solo servidor en red." : `Los ${net.length} servidores en red tienen el mismo texto.`;
-    el.className = "verdict ok";
+    text = net.length === 1 ? `Solo ${net[0].name} está en red.` : `Los ${net.length} servidores en red tienen el mismo texto.`;
+    state = cut.length || dead.length ? "busy" : "ok";  // verde solo si no hay fallos activos
   } else {
-    text = "Sincronizando: los servidores en red todavía no coinciden.";
-    el.className = "verdict busy";
+    [text, state] = ["Sincronizando: los servidores en red aún no coinciden.", "busy"];
   }
   const extra = [];
   if (cut.length) extra.push(`${cut.join(", ")} ${cut.length > 1 ? "están aislados y pueden diferir" : "está aislado y puede diferir"}`);
-  if (dead.length) extra.push(`${dead.join(", ")} ${dead.length > 1 ? "están apagados" : "está apagado"}`);
-  el.textContent = text + (extra.length ? " " + extra.join("; ") + "." : "");
-}
-
-// La red dibujada: un grupo unido con los servidores en red y, aparte, cada aislado
-// o apagado solo. Pulsar un servidor lleva a su tarjeta.
-function station(s) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "station " + stateOf(s);
-  b.innerHTML = `<span class="node" aria-hidden="true"></span><strong></strong><small></small>`;
-  b.querySelector("strong").textContent = s.name;
-  const n = s.clients.length;
-  b.querySelector("small").textContent = `${STATE_LABEL[stateOf(s)]}, ${n} ${n === 1 ? "cliente" : "clientes"}`;
-  b.addEventListener("click", () => {
-    const card = document.getElementById("srv-" + s.name);
-    card.scrollIntoView({ block: "nearest" });
-    card.classList.add("flash");
-    setTimeout(() => card.classList.remove("flash"), 900);
-  });
-  return b;
-}
-
-let topoKey = null;  // se redibuja solo si cambia algo, para no perder el foco del teclado
-function renderTopology(states) {
-  const key = JSON.stringify(states.map((s) => [s.name, stateOf(s), s.clients.length]));
-  if (key === topoKey) return;
-  topoKey = key;
-  const topo = document.getElementById("topo");
-  topo.textContent = "";
-  const net = states.filter((s) => stateOf(s) === "net");
-  if (net.length) {
-    const group = document.createElement("div");
-    group.className = "group";
-    net.forEach((s, i) => {
-      if (i) {
-        const wire = document.createElement("span");
-        wire.className = "wire";
-        wire.setAttribute("aria-hidden", "true");
-        group.append(wire);
-      }
-      group.append(station(s));
-    });
-    topo.append(group);
+  if (dead.length) extra.push(`${dead.join(", ")} ${dead.length > 1 ? "están caídos" : "está caído"}`);
+  const full = text + (extra.length ? " " + extra.join("; ") + "." : "");
+  const el = $("verdict-text");
+  if (el.dataset.full === full) return;  // no repetir el aviso a los lectores de pantalla
+  el.dataset.full = full;
+  el.textContent = text;
+  if (extra.length) {
+    const span = document.createElement("span");
+    span.className = "extra";
+    span.textContent = " " + extra.join("; ") + ".";
+    el.append(span);
   }
-  for (const s of states.filter((s) => stateOf(s) !== "net")) topo.append(station(s));
+  $("verdict").dataset.state = state;
 }
 
-function render(states) {
-  const names = states.map((s) => s.name);
-  verdict(states);
-  renderTopology(states);
-  for (const s of states) {
-    const card = cards[s.name] || (cards[s.name] = makeCard(s.name));
-    const st = stateOf(s);
-    card.online = s.online;
-    card.alive = s.alive;
-    card.el.classList.toggle("cut", st === "cut");
-    card.el.classList.toggle("dead", st === "dead");
-    card.badge.textContent = STATE_LABEL[st];
-    card.button.textContent = s.online ? "Aislar de la red" : "Reconectar";
-    // Apagado: no hay documento ni red que aislar; solo queda volver a arrancarlo.
-    card.doc.hidden = !s.alive;
-    card.button.hidden = !s.alive;
-    card.tester.hidden = !s.alive;
-    card.life.textContent = s.alive ? "Apagar (kill -9)" : "Volver a arrancar";
-    card.life.classList.toggle("danger", s.alive);
-    card.note.hidden = st === "net";
-    card.note.textContent = st === "dead"
-      ? "Su proceso murió y su copia del documento con él: lo que solo tenía este servidor no vuelve. Mueve sus clientes a otro servidor o vuelve a arrancarlo (arrancará vacío)."
-      : "Lo que escriban sus clientes se queda aquí hasta reconectar.";
-    card.doc.textContent = s.alive ? s.text : "";
-    renderClients(card, s.clients, names);
-    card.ids.textContent = "";
-    if (s.alive) {
-      const vector = Object.entries(s.vector).map(([k, v]) => `${k}:${v}`).join("  ") || "vacío";
-      const id = document.createElement("code");
+// ---- Filas de servidores ---------------------------------------------------------
+
+const rows = {};
+
+function makeRow(name) {
+  const el = document.createElement("li");
+  el.className = "server";
+  el.innerHTML = `
+    <div class="srv-head">
+      <h3></h3>
+      <span class="state"></span>
+      <div class="srv-actions">
+        <button type="button" class="small partition"></button>
+        <button type="button" class="small life"></button>
+        <a target="_blank">Log</a>
+      </div>
+    </div>
+    <pre class="doc"></pre>
+    <p class="note"></p>
+    <div class="people"></div>
+    <p class="tech"></p>`;
+  el.querySelector("h3").textContent = name;
+  el.querySelector("a").href = "/history?replica=" + encodeURIComponent(name);
+  el.querySelector("a").title = "Lo que ha pasado en " + name;
+  const row = {
+    name, el,
+    stateLabel: el.querySelector(".state"),
+    partition: el.querySelector(".partition"),
+    life: el.querySelector(".life"),
+    doc: el.querySelector(".doc"),
+    note: el.querySelector(".note"),
+    people: el.querySelector(".people"),
+    tech: el.querySelector(".tech"),
+    peopleKey: null,
+    s: null,
+  };
+  row.partition.addEventListener("click", () => togglePartition(row));
+  row.life.addEventListener("click", () => toggleLife(row));
+  $("servers").append(el);
+  return row;
+}
+
+function updateRow(row, s, targets) {
+  const st = stateOf(s);
+  row.s = s;
+  row.el.dataset.state = st;
+  setText(row.stateLabel, STATE_LABEL[st]);
+
+  row.partition.hidden = st === "dead";
+  setText(row.partition, s.online ? "Aislar" : "Reconectar");
+  row.partition.title = s.online
+    ? "Cortar su red con los demás servidores (una partición)"
+    : "Volver a conectarlo; recibe lo que se perdió y envía lo suyo";
+  setText(row.life, st === "dead" ? "Arrancar de nuevo" : "Matar");
+  row.life.classList.toggle("danger", st !== "dead");
+  row.life.title = st === "dead"
+    ? "Arranca un proceso nuevo, vacío y con otra identidad, que se pone al día solo"
+    : "Mata su proceso de golpe (kill -9): su copia del documento se pierde";
+
+  row.doc.hidden = st === "dead";
+  if (st !== "dead") setText(row.doc, s.text);
+  row.note.hidden = st === "net";
+  setText(row.note, NOTE[st] || "");
+  renderPeople(row, s.clients, targets);
+
+  row.tech.hidden = !(showDetails && s.alive);
+  if (!row.tech.hidden) {
+    const vector = Object.entries(s.vector).map(([k, v]) => `${k}: ${v}`).join(", ") || "vacío";
+    const key = s.id + "|" + vector + "|" + s.pending;
+    if (row.tech.dataset.key !== key) {
+      row.tech.dataset.key = key;
+      row.tech.innerHTML = "<span>Identidad <code></code></span><span>Vector <code></code></span>";
+      const [id, vec] = row.tech.querySelectorAll("code");
       id.textContent = s.id;
-      const vec = document.createElement("code");
-      vec.textContent = vector + (s.pending ? `  (en espera ${s.pending})` : "");
-      card.ids.append("Identidad ", id, document.createElement("br"), "Vector ", vec);
+      vec.textContent = vector + (s.pending ? ` (en espera ${s.pending})` : "");
     }
   }
 }
+
+// Clientes de un servidor como fichas. Pulsar una abre a dónde moverla.
+function renderPeople(row, clients, targets) {
+  const key = JSON.stringify(clients) + "|" + targets.join();
+  if (row.peopleKey === key) return;
+  row.peopleKey = key;
+  row.people.textContent = "";
+  const label = document.createElement("span");
+  label.className = "label";
+  label.textContent = clients.length ? "Clientes" : "Sin clientes";
+  row.people.append(label);
+  for (const c of clients) {
+    const chip = document.createElement("details");
+    chip.className = "chip";
+    const summary = document.createElement("summary");
+    summary.append(initialBadge(c.user), c.user);
+    summary.title = `id ${c.id}`;
+    const menu = document.createElement("div");
+    menu.className = "menu";
+    const title = document.createElement("p");
+    title.textContent = targets.length ? "Mover a" : "No hay otro servidor vivo";
+    menu.append(title);
+    for (const n of targets) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = n;
+      b.addEventListener("click", () => { chip.open = false; moveClient(c.id, c.user, n); });
+      menu.append(b);
+    }
+    if (c.user !== "anónimo") {
+      menu.append(document.createElement("hr"));
+      const a = document.createElement("a");
+      a.href = "/history?user=" + encodeURIComponent(c.user);
+      a.target = "_blank";
+      a.textContent = "Ver sus ediciones";
+      menu.append(a);
+    }
+    chip.append(summary, menu);
+    row.people.append(chip);
+  }
+}
+
+// Cerrar las fichas abiertas al pulsar fuera o con Esc.
+document.addEventListener("click", (e) => {
+  for (const d of document.querySelectorAll("details.chip[open]")) if (!d.contains(e.target)) d.open = false;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") for (const d of document.querySelectorAll("details.chip[open]")) d.open = false;
+});
+
+// ---- Acciones sobre servidores ---------------------------------------------------
+
+async function togglePartition(row) {
+  try {
+    if (row.s.online) {
+      await api("POST", `/replicas/${row.name}/offline`);
+      toast(`${row.name} aislado: sus clientes siguen escribiendo, pero solo entre ellos.`);
+    } else {
+      const s = await api("POST", `/replicas/${row.name}/online`);
+      toast(`${row.name} reconectado: recibió ${s.received} operaciones.`);
+    }
+    await refresh();
+  } catch (e) {
+    toast("No se pudo: " + e.message);
+  }
+}
+
+async function toggleLife(row) {
+  try {
+    if (row.s.alive) {
+      await api("POST", `/replicas/${row.name}/kill`);
+      toast(`${row.name} caído: su copia se perdió. Mueve sus clientes a otro servidor.`);
+    } else {
+      const s = await api("POST", `/replicas/${row.name}/restart`);
+      toast(`${row.name} arrancó vacío, con identidad ${s.id}, y se pone al día solo.`);
+    }
+    await refresh();
+  } catch (e) {
+    toast("No se pudo: " + e.message);
+  }
+}
+
+$("add-server").addEventListener("click", async () => {
+  try {
+    const s = await api("POST", "/replicas");
+    toast(`${s.name} creado vacío: recibe el documento en la próxima ronda de sincronización.`);
+    await refresh();
+  } catch (e) {
+    toast("No se pudo crear: " + e.message);
+  }
+});
+
+$("sync-now").addEventListener("click", async () => {
+  try {
+    await api("POST", "/sync");
+    await refresh();
+    toast("Ronda de sincronización hecha.");
+  } catch (e) {
+    toast("No se pudo: " + e.message);
+  }
+});
+
+async function moveClient(id, user, target) {
+  try {
+    await api("POST", `/clients/${id}/move`, { replica: target });
+    const t = testers.find((x) => x.id === id);
+    if (t) [t.wanted, t.wantedAt] = [target, Date.now()];
+    toast(`${user} pasa a ${target} en su próximo latido.`);
+  } catch (e) {
+    toast("No se pudo mover: " + e.message);
+  }
+}
+
+// ---- Clientes de prueba ----------------------------------------------------------
+// Cada uno es la página de cliente dentro de un marco, con su id y su nombre; el
+// servidor le asigna réplica por turnos. Cerrarlo es matarlo: deja de latir y el
+// servidor lo olvida a los 3 s.
+
+const testers = [];
+let testerCount = 0;
+
+$("add-client").addEventListener("click", () => {
+  testerCount++;
+  const t = {
+    id: "prueba" + Math.random().toString(36).slice(2, 8),
+    user: "Cliente " + testerCount,
+    key: null, wanted: null, wantedAt: 0,
+  };
+  t.el = document.createElement("article");
+  t.el.className = "tester";
+  t.el.innerHTML = `
+    <div class="tester-head">
+      <strong></strong>
+      <label class="tester-at">en <select></select></label>
+      <button type="button" class="quiet small">Cerrar</button>
+    </div>
+    <iframe></iframe>`;
+  t.el.querySelector(".tester-head").prepend(initialBadge(t.user));
+  t.el.querySelector("strong").textContent = t.user;
+  t.select = t.el.querySelector("select");
+  t.select.setAttribute("aria-label", `Servidor de ${t.user}`);
+  t.select.append(new Option("conectando…", ""));
+  t.select.addEventListener("change", () => { if (t.select.value) moveClient(t.id, t.user, t.select.value); });
+  const frame = t.el.querySelector("iframe");
+  frame.title = `Editor de ${t.user}`;
+  frame.src = "/client?" + new URLSearchParams({ embed: "1", id: t.id, user: t.user });
+  t.el.querySelector("button").addEventListener("click", () => {
+    t.el.remove();
+    testers.splice(testers.indexOf(t), 1);
+    $("testers-empty").hidden = testers.length > 0;
+    toast(`${t.user} cerrado: desaparece de su servidor cuando caduca su último latido (3 s).`);
+  });
+  testers.push(t);
+  $("testers").append(t.el);
+  $("testers-empty").hidden = true;
+  frame.addEventListener("load", () => frame.contentWindow.focus(), { once: true });
+});
+
+function updateTesters(states) {
+  const where = {};
+  for (const s of states) for (const c of s.clients) where[c.id] = s.name;
+  const alive = states.filter((s) => s.alive).map((s) => s.name);
+  for (const t of testers) {
+    let at = where[t.id] || null;
+    // Tras pedir un cambio, se muestra el destino hasta que el latido lo confirme.
+    if (t.wanted && at !== t.wanted && Date.now() - t.wantedAt < 3000) at = t.wanted;
+    else t.wanted = null;
+    if (document.activeElement === t.select) continue;
+    const names = at && !alive.includes(at) ? [at, ...alive] : alive;
+    const key = names.join() + "|" + at;
+    if (t.key === key) continue;
+    t.key = key;
+    t.select.textContent = "";
+    if (!at) t.select.append(new Option("conectando…", ""));
+    for (const n of names) t.select.append(new Option(alive.includes(n) ? n : `${n} (caído)`, n));
+    t.select.value = at || "";
+  }
+}
+
+// ---- Detalles técnicos y conexión de móviles -------------------------------------
+
+let showDetails = localStorage.getItem("concur.details") === "1";
+$("details").checked = showDetails;
+$("details").addEventListener("change", () => {
+  showDetails = $("details").checked;
+  localStorage.setItem("concur.details", showDetails ? "1" : "0");
+  refresh();
+});
+
+async function setupConnect() {
+  try {
+    const info = await api("GET", "/connect");
+    if (!info.url) return;  // arrancado con --local: no hay dirección que anunciar
+    $("qr").innerHTML = info.qr;  // SVG generado por el propio servidor
+    $("connect-url").textContent = info.url;
+    $("connect-btn").hidden = false;
+    $("empty-connect").hidden = false;
+  } catch (e) { /* sin QR: el resto del panel funciona igual */ }
+}
+const openConnect = () => $("connect").showModal();
+$("connect-btn").addEventListener("click", openConnect);
+$("empty-connect-btn").addEventListener("click", openConnect);
+$("copy-url").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("connect-url").textContent);
+    toast("Dirección copiada.");
+  } catch (e) {
+    // Sin portapapeles (http fuera de localhost): se deja seleccionada para Ctrl+C.
+    const range = document.createRange();
+    range.selectNodeContents($("connect-url"));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    toast("Dirección seleccionada: cópiala con Ctrl+C.");
+  }
+});
+
+// ---- Bucle -------------------------------------------------------------------------
 
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
   try {
-    render(await api("GET", "/replicas"));
+    const states = await api("GET", "/replicas");
+    renderVerdict(states);
+    const alive = states.filter((s) => s.alive).map((s) => s.name);
+    for (const s of states) {
+      const row = rows[s.name] || (rows[s.name] = makeRow(s.name));
+      updateRow(row, s, alive.filter((n) => n !== s.name));
+    }
+    updateTesters(states);
   } catch (e) {
-    setStatus("Sin respuesta del servidor: " + e.message, true);
+    const el = $("verdict-text");
+    el.dataset.full = "";
+    setText(el, "Sin conexión con el servidor de Concur. Se reintenta solo.");
+    $("verdict").dataset.state = "busy";
   } finally {
     refreshing = false;
   }
 }
 
-document.getElementById("add-server").addEventListener("click", async () => {
-  try {
-    const s = await api("POST", "/replicas");
-    setStatus(`${s.name} creado vacío; recibirá el documento en la próxima ronda de sincronización.`);
-    await refresh();
-  } catch (e) {
-    setStatus("Error: " + e.message, true);
-  }
-});
-
-// Cada pestaña de cliente pide su propio servidor, por turnos.
-document.getElementById("open-client").addEventListener("click", () => {
-  window.open("/client", "_blank");
-});
-
-document.getElementById("sync-now").addEventListener("click", async () => {
-  try {
-    await api("POST", "/sync");
-    await refresh();
-    setStatus("Ronda de sincronización hecha.");
-  } catch (e) {
-    setStatus("Error: " + e.message, true);
-  }
-});
-
+setupConnect();
 refresh();
 setInterval(refresh, 500);
 </script>
