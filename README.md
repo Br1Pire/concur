@@ -3,10 +3,12 @@
 **Write together. Stay in sync.**
 Collaborative Document Editor.
 
-Concur es un editor de texto colaborativo distribuido. Cada participante tiene su
-propia réplica del documento: las ediciones se aplican al momento en la réplica
-local, se puede seguir escribiendo sin conexión y, al reconectar, las réplicas
-intercambian sus cambios y terminan con el mismo texto.
+Concur es un editor de texto colaborativo distribuido. Cada servidor tiene su propia
+réplica del documento: las ediciones se aplican al momento en la réplica a la que escribe
+cada cliente, un servidor aislado de los demás sigue aceptando ediciones y, al reconectarse,
+las réplicas intercambian sus cambios y terminan con el mismo texto. En esta versión el
+cliente no guarda copia propia, así que sin conexión con su servidor no puede escribir; la
+edición sin conexión en el propio dispositivo es el objetivo de la versión nativa.
 
 Proyecto final de Sistemas Distribuidos 2026 (MatCom, Universidad de La Habana),
 tema P15: editor colaborativo offline distribuido.
