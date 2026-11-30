@@ -1,13 +1,13 @@
 # Contrato de comportamiento de Concur
 
-Versión 1.4 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
+Versión 1.5 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
 
 Este documento describe **lo que se puede observar desde fuera** del sistema. No dice cómo se ejecuta ni qué tecnología hay debajo: cualquier implementación que cumpla esto es válida. Las garantías G1 a G7 son lo que debe sobrevivir a un rediseño interno.
 
 ## 1. Modelo
 
 - Hay **un documento** de texto, una secuencia de caracteres (puntos de código Unicode).
-- Hay un conjunto fijo de **réplicas** con nombre (por defecto `nodo1`, `nodo2` y `nodo3`). Cada réplica guarda una **copia completa** del documento.
+- Hay un conjunto de **réplicas** con nombre (al arrancar, `nodo1`, `nodo2` y `nodo3`), que puede crecer mientras el sistema funciona. Cada réplica guarda una **copia completa** del documento. Una réplica puede **morir** (su proceso se apaga de golpe) y **volver a arrancar**: vuelve vacía, con una identidad de autor nueva, y recupera el documento de las demás.
 - Un cliente edita **a través de una réplica**. Cada edición se aplica primero en esa réplica y llega a las demás por **sincronización**.
 - Una réplica puede estar **conectada** o **desconectada**. Desconectada, sigue aceptando ediciones locales, pero ni envía ni recibe cambios.
 - Una edición es de **un solo carácter**: insertar un carácter o borrar uno. Las posiciones se cuentan en caracteres, desde 0.
@@ -26,6 +26,9 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 | Reconectar | `POST /replicas/<r>/online` | `r` se conecta y se pone al día con las demás conectadas | estado de `r` y `received` (nº de operaciones recibidas) |
 | Sincronizar | `POST /sync` | una ronda de intercambio entre réplicas conectadas | `{"ok": true}` |
 | Latido de cliente | `POST /replicas/<r>/heartbeat` con `{"client": id}` y, opcional, `"user"` | anota que ese cliente usa `r`; se olvida 3 s después del último latido | `{"replica": "<r2>"}`: la réplica que el cliente debe usar (`r`, u otra si se pidió moverlo) |
+| Crear réplica | `POST /replicas` | arranca una réplica nueva (`nodoN`), vacía; se pone al día por sincronización | estado de la nueva |
+| Apagar réplica | `POST /replicas/<r>/kill` | mata su proceso de golpe; lo que solo tenía ella se pierde | estado de `r` (`alive: false`) |
+| Volver a arrancar | `POST /replicas/<r>/restart` | arranca `r` en un proceso nuevo, vacía y con identidad nueva | estado de `r` |
 | Mover cliente | `POST /clients/<id>/move` con `{"replica": "<r2>"}` | el cliente pasará a `r2`; se le dice en su próximo latido | `{"ok": true}`; 404 si el cliente no tiene un latido reciente o `r2` no existe |
 | Asignar réplica | `POST /assign` | elige la réplica por la que editará un cliente nuevo, por turnos entre todas | `{"replica": "<r>"}` |
 
@@ -33,7 +36,7 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 
 **`user`** es el nombre de quien edita, de hasta 40 caracteres. Solo es una etiqueta en el registro de la réplica: no cambia el resultado de la edición ni el identificador de la operación.
 
-**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) `pending` (operaciones recibidas que esperan a aquello de lo que dependen) y `clients` (los clientes que han mandado un latido a esa réplica en los últimos 3 s, como `{"id", "user"}`; no forma parte del documento).
+**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) `pending` (operaciones recibidas que esperan a aquello de lo que dependen) `alive` (si su proceso responde) y `clients` (los clientes que han mandado un latido a esa réplica en los últimos 3 s, como `{"id", "user"}`; no forma parte del documento).
 
 **Errores:**
 
@@ -41,6 +44,7 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 |---|---|
 | 400 | posición fuera de rango (`0 <= i <= longitud` al insertar, `0 <= i < longitud` al borrar); `char` que no es exactamente un carácter; `user` que no es texto o pasa de 40 caracteres; campo ausente o de tipo incorrecto; cuerpo que no es JSON |
 | 404 | réplica o ruta inexistente |
+| 503 | la réplica existe pero su proceso no responde (apagada o caída); no se ha cambiado nada en ella |
 
 Una petición con error **no cambia el estado**.
 
@@ -99,3 +103,4 @@ El contrato **no fija** cuál de los dos órdenes (`"yx"` o `"xy"`) sale en una 
 | 1.2 | 2026-11-29 | Nueva operación *Latido de cliente* y campo `clients` en el estado, para ver qué clientes usa cada réplica. Las garantías G1 a G7 no cambian. |
 | 1.3 | 2026-11-29 | Nueva operación de observación `GET /logs` (registros de las réplicas, filtrables). Las garantías G1 a G7 no cambian. |
 | 1.4 | 2026-11-29 | Nueva operación *Mover cliente*; el latido responde la réplica que debe usar el cliente; `clients` pasa a ser una lista de `{id, user}`. Las garantías G1 a G7 no cambian. |
+| 1.5 | 2026-11-29 | El conjunto de réplicas deja de ser fijo: operaciones *Crear réplica*, *Apagar réplica* y *Volver a arrancar*; campo `alive`; error 503 para una réplica cuyo proceso no responde. Las garantías G1 a G7 no cambian. |

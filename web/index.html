@@ -37,6 +37,9 @@
     padding: 14px; display: flex; flex-direction: column; gap: 10px;
   }
   .card.offline { border-style: dashed; border-color: var(--off); }
+  .card.down { opacity: 0.75; border-style: dashed; }
+  .down .badge { background: var(--line); color: var(--muted); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .card-head h2 { margin: 0; font-size: 18px; }
   .badge { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
@@ -47,6 +50,7 @@
     font: 15px/1.5 ui-monospace, "SFMono-Regular", Consolas, monospace;
   }
   .doc:empty::before { content: "(documento vacío)"; color: var(--muted); }
+  .down .doc:empty::before { content: "(proceso apagado)"; }
   .clients { font-size: 14px; }
   .clients strong { font-weight: 600; }
   button {
@@ -80,6 +84,7 @@
   <p class="tagline">Cada tarjeta es un servidor con su copia del documento. Se escribe desde los clientes: en otra pestaña, en otro dispositivo o con un cliente de prueba dentro de este panel.</p>
   <div class="bar">
     <button id="open-client" type="button" class="primary">Abrir un cliente</button>
+    <button id="add-server" type="button">Crear servidor</button>
     <button id="sync-now" type="button">Sincronizar ahora</button>
     <a href="/history" target="_blank">Historia (logs de todos)</a>
     <span id="status" role="status">Conectando con el servidor…</span>
@@ -124,7 +129,7 @@ function makeCard(name) {
     <div class="clients"></div>
     <div class="hint"></div>
     <div class="meta"></div>
-    <div class="actions"><button type="button" class="toggle"></button><button type="button" class="tester-btn">Cliente de prueba aquí</button><a target="_blank">Ver log</a></div>`;
+    <div class="actions"><button type="button" class="toggle"></button><button type="button" class="tester-btn">Cliente de prueba aquí</button><button type="button" class="life"></button><a target="_blank">Ver log</a></div>`;
   el.querySelector("h2").textContent = "Servidor " + name;
   el.querySelector(".actions a").href = "/history?replica=" + encodeURIComponent(name);
   const card = {
@@ -137,7 +142,11 @@ function makeCard(name) {
     button: el.querySelector("button.toggle"),
     online: true,
     clientsKey: null,  // para no redibujar la lista (y sus selectores) si no cambió
+    life: el.querySelector("button.life"),
+    tester: el.querySelector("button.tester-btn"),
+    alive: true,
   };
+  card.life.addEventListener("click", () => lifecycle(card));
   card.button.addEventListener("click", () => toggle(card));
   el.querySelector(".tester-btn").addEventListener("click", () => addTester(name));
   document.getElementById("replicas").append(el);
@@ -218,17 +227,41 @@ function addTester(replica) {
   document.getElementById("testers-wrap").hidden = false;
 }
 
+// Apagar mata el proceso del servidor de golpe (como kill -9): sus clientes se quedan
+// sin servicio hasta que se les mueva. Volver a arrancar crea un proceso nuevo, vacío
+// y con otra identidad de autor, que recupera el documento de los demás (F1).
+async function lifecycle(card) {
+  try {
+    if (card.alive) {
+      await api("POST", `/replicas/${card.name}/kill`);
+      setStatus(`${card.name} apagado de golpe. Sus clientes ya no pueden escribir: muévelos a otro servidor.`);
+    } else {
+      const s = await api("POST", `/replicas/${card.name}/restart`);
+      setStatus(`${card.name} arrancó vacío con identidad ${s.id}; se pondrá al día en la próxima ronda.`);
+    }
+    await refresh();
+  } catch (e) {
+    setStatus("Error: " + e.message, true);
+  }
+}
+
 function render(states) {
   const names = states.map((s) => s.name);
   for (const s of states) {
     const card = cards[s.name] || (cards[s.name] = makeCard(s.name));
     card.online = s.online;
-    card.el.classList.toggle("offline", !s.online);
-    card.badge.textContent = s.online ? "conectado" : "aislado";
+    card.alive = s.alive;
+    card.el.classList.toggle("down", !s.alive);
+    card.el.classList.toggle("offline", s.alive && !s.online);
+    card.badge.textContent = !s.alive ? "apagado" : s.online ? "conectado" : "aislado";
+    card.life.textContent = s.alive ? "Apagar (kill -9)" : "Volver a arrancar";
+    card.button.disabled = !s.alive;
+    card.tester.disabled = !s.alive;
     card.button.textContent = s.online ? "Aislar de la red" : "Reconectar";
     card.button.className = s.online ? "" : "primary";
-    card.hint.textContent = s.online ? "" : "Aislado de los demás servidores: lo que escriban sus clientes se queda aquí hasta reconectar.";
-    card.doc.textContent = s.text;
+    card.hint.textContent = !s.alive ? "Proceso apagado: su copia del documento se perdió con él. Lo que nadie más tenía, no vuelve."
+      : s.online ? "" : "Aislado de los demás servidores: lo que escriban sus clientes se queda aquí hasta reconectar.";
+    card.doc.textContent = s.alive ? s.text : "";
     renderClients(card, s.clients, names);
     const vector = Object.entries(s.vector).map(([k, v]) => `${k}:${v}`).join(" ") || "vacío";
     card.meta.textContent = `vector ${vector}` + (s.pending ? ` · en espera ${s.pending}` : "");
@@ -247,6 +280,16 @@ async function refresh() {
     refreshing = false;
   }
 }
+
+document.getElementById("add-server").addEventListener("click", async () => {
+  try {
+    const s = await api("POST", "/replicas");
+    setStatus(`${s.name} creado vacío; recibirá el documento en la próxima ronda de sincronización.`);
+    await refresh();
+  } catch (e) {
+    setStatus("Error: " + e.message, true);
+  }
+});
 
 // Cada pestaña de cliente pide su propio servidor, por turnos.
 document.getElementById("open-client").addEventListener("click", () => {

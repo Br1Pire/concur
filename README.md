@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 68 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 71 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -70,7 +70,13 @@ Hay dos páginas, porque hay dos papeles distintos:
   nombre y el sistema le asigna una réplica por turnos. El botón **Abrir un cliente** del panel
   abre uno en una pestaña nueva.
 
-Desde el panel también se puede, en cada servidor: abrir un **cliente de prueba** dentro del propio
+Desde el panel se pueden **crear servidores** (`nodo4`, `nodo5`...: arrancan vacíos y reciben el
+documento en la siguiente ronda de sincronización) y, en cada servidor, **apagarlo** de golpe, como un
+`kill -9` (sus clientes reciben un error 503 hasta que se les mueve) o **volver a arrancarlo** (vacío y
+con identidad nueva, como en el experimento F1). Un servidor apagado sigue en el registro, igual que
+tras un fallo real: la sincronización se lo salta porque no responde.
+
+También se puede, en cada servidor: abrir un **cliente de prueba** dentro del propio
 panel (se cierra con *Cerrar*, y entonces deja de mandar latidos y desaparece de la lista en unos
 segundos) y **mover** cualquier cliente a otro servidor. Desde el cliente se puede cambiar de servidor
 con el selector y cambiar el nombre. Al cambiar de servidor, el cliente espera a que salgan sus
