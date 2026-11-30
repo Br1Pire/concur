@@ -46,6 +46,30 @@ def test_assign_hands_out_replicas_in_turn(api):
     assert turns == ["a", "b", "a"]
 
 
+def test_user_label_is_optional_and_validated(api):
+    assert api("POST", "/replicas/a/insert", {"index": 0, "char": "h", "user": "Ana"})[0] == 200
+    assert api("POST", "/replicas/a/insert", {"index": 1, "char": "i", "user": 5})[0] == 400
+    assert api("POST", "/replicas/a/delete", {"index": 0, "user": "x" * 41})[0] == 400
+    assert api("GET", "/replicas/a")[1]["text"] == "h"  # los rechazos no cambiaron nada
+
+
+def test_user_label_goes_to_the_log_but_not_into_the_operation(ray_cluster, tmp_path):
+    import json
+
+    from concur.service import Service
+
+    service = Service(["a"], log_dir=str(tmp_path))
+    try:
+        service.insert("a", 0, "h", user="Ana")
+        service.insert("a", 1, "i")
+    finally:
+        service.close()
+    local = [json.loads(line) for line in open(tmp_path / "a.jsonl", encoding="utf-8")
+             if '"local"' in line]
+    assert [r.get("user") for r in local] == ["Ana", None]
+    assert local[0]["op"].endswith("@" + local[0]["id"])  # el id sigue siendo de la réplica
+
+
 def test_errors_are_reported_with_the_right_status(api):
     assert api("GET", "/replicas/zzz")[0] == 404
     assert api("GET", "/nada")[0] == 404

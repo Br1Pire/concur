@@ -7,7 +7,7 @@ Este documento describe **lo que se puede observar desde fuera** del sistema. No
 ## 1. Modelo
 
 - Hay **un documento** de texto, una secuencia de caracteres (puntos de código Unicode).
-- Hay un conjunto fijo de **réplicas** con nombre (por defecto `a`, `b` y `c`). Cada réplica guarda una **copia completa** del documento.
+- Hay un conjunto fijo de **réplicas** con nombre (por defecto `nodo1`, `nodo2` y `nodo3`). Cada réplica guarda una **copia completa** del documento.
 - Un cliente edita **a través de una réplica**. Cada edición se aplica primero en esa réplica y llega a las demás por **sincronización**.
 - Una réplica puede estar **conectada** o **desconectada**. Desconectada, sigue aceptando ediciones locales, pero ni envía ni recibe cambios.
 - Una edición es de **un solo carácter**: insertar un carácter o borrar uno. Las posiciones se cuentan en caracteres, desde 0.
@@ -20,12 +20,14 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 |---|---|---|---|
 | Listar | `GET /replicas` | ninguno | estado de todas las réplicas |
 | Leer | `GET /replicas/<r>` | ninguno | estado de la réplica `r` |
-| Insertar | `POST /replicas/<r>/insert` con `{"index": i, "char": "x"}` | inserta `x` en la posición `i` de `r` | estado de `r` tras la edición |
-| Borrar | `POST /replicas/<r>/delete` con `{"index": i}` | borra el carácter en la posición `i` de `r` | estado de `r` tras la edición |
+| Insertar | `POST /replicas/<r>/insert` con `{"index": i, "char": "x"}` y, opcional, `"user"` | inserta `x` en la posición `i` de `r` | estado de `r` tras la edición |
+| Borrar | `POST /replicas/<r>/delete` con `{"index": i}` y, opcional, `"user"` | borra el carácter en la posición `i` de `r` | estado de `r` tras la edición |
 | Desconectar | `POST /replicas/<r>/offline` | `r` deja de enviar y recibir; sigue editando | estado de `r` |
 | Reconectar | `POST /replicas/<r>/online` | `r` se conecta y se pone al día con las demás conectadas | estado de `r` y `received` (nº de operaciones recibidas) |
 | Sincronizar | `POST /sync` | una ronda de intercambio entre réplicas conectadas | `{"ok": true}` |
 | Asignar réplica | `POST /assign` | elige la réplica por la que editará un cliente nuevo, por turnos entre todas | `{"replica": "<r>"}` |
+
+**`user`** es el nombre de quien edita, de hasta 40 caracteres. Solo es una etiqueta en el registro de la réplica: no cambia el resultado de la edición ni el identificador de la operación.
 
 **Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) y `pending` (operaciones recibidas que esperan a aquello de lo que dependen).
 
@@ -33,7 +35,7 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 
 | Código | Cuándo |
 |---|---|
-| 400 | posición fuera de rango (`0 <= i <= longitud` al insertar, `0 <= i < longitud` al borrar); `char` que no es exactamente un carácter; campo ausente o de tipo incorrecto; cuerpo que no es JSON |
+| 400 | posición fuera de rango (`0 <= i <= longitud` al insertar, `0 <= i < longitud` al borrar); `char` que no es exactamente un carácter; `user` que no es texto o pasa de 40 caracteres; campo ausente o de tipo incorrecto; cuerpo que no es JSON |
 | 404 | réplica o ruta inexistente |
 
 Una petición con error **no cambia el estado**.
@@ -89,4 +91,4 @@ El contrato **no fija** cuál de los dos órdenes (`"yx"` o `"xy"`) sale en una 
 | Versión | Fecha | Cambio |
 |---|---|---|
 | 1.0 | 2026-11-23 | Primera versión y congelación. |
-| 1.1 | 2026-11-29 | Nueva operación *Asignar réplica*, para que un cliente no tenga que elegir servidor; la demo se abre a la red local salvo con `--local`. Las garantías G1 a G7 no cambian. |
+| 1.1 | 2026-11-29 | Nueva operación *Asignar réplica*, para que un cliente no tenga que elegir servidor; la demo se abre a la red local salvo con `--local`; campo opcional `user` en insertar y borrar; réplicas por defecto `nodo1` a `nodo3`. Las garantías G1 a G7 no cambian. |

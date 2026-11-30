@@ -4,8 +4,8 @@
     GET  /client?replica=<nombre>       editor de un solo cliente (web/client.html)
     GET  /replicas                      estado de todas las réplicas
     GET  /replicas/<nombre>             estado de una
-    POST /replicas/<nombre>/insert      {"index": 0, "char": "x"}
-    POST /replicas/<nombre>/delete      {"index": 0}
+    POST /replicas/<nombre>/insert      {"index": 0, "char": "x", "user": "Ana"}   (user es opcional)
+    POST /replicas/<nombre>/delete      {"index": 0, "user": "Ana"}
     POST /replicas/<nombre>/offline     desconecta (sigue editando en local)
     POST /replicas/<nombre>/online      reconecta y la pone al día
     POST /sync                          fuerza una ronda de sincronización
@@ -28,6 +28,19 @@ def field(body: dict, key: str):
     return body[key]
 
 
+MAX_USER = 40
+
+
+def user_label(body: dict):
+    """Nombre opcional de quien edita: solo aparece en el log de la réplica."""
+    user = body.get("user")
+    if user is None:
+        return None
+    if not isinstance(user, str) or len(user) > MAX_USER:
+        raise ValueError(f"'user' debe ser texto de hasta {MAX_USER} caracteres")
+    return user.strip() or None
+
+
 def dispatch(service: Service, method: str, parts: list[str], body: dict):
     """Devuelve (código HTTP, datos). Lanza NotFound o ValueError."""
     if parts == ["replicas"] and method == "GET":
@@ -47,9 +60,9 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict):
                 char = field(body, "char")
                 if not isinstance(char, str):
                     raise ValueError("'char' debe ser texto")
-                return 200, service.insert(name, int(field(body, "index")), char)
+                return 200, service.insert(name, int(field(body, "index")), char, user_label(body))
             if action == "delete":
-                return 200, service.delete(name, int(field(body, "index")))
+                return 200, service.delete(name, int(field(body, "index")), user_label(body))
             if action == "offline":
                 return 200, service.go_offline(name)
             if action == "online":

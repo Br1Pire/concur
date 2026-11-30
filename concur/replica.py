@@ -28,6 +28,10 @@ def describe(op: Insert | Delete) -> dict:
     return {"kind": "delete", "op": op_name(op.id), "seq": op.seq, "target": op_name(op.target)}
 
 
+def user_field(user: str | None) -> dict:
+    return {"user": user} if user else {}
+
+
 @ray.remote
 class Replica:
     def __init__(self, name: str, log_path: str | None = None):
@@ -47,17 +51,20 @@ class Replica:
             self._log_file = open(log_path, "a", buffering=1, encoding="utf-8")
         self._log("start")
 
-    def insert(self, index: int, char: str):
-        """Edición local; devuelve la operación para poder enviarla a otras réplicas."""
+    def insert(self, index: int, char: str, user: str | None = None):
+        """Edición local; devuelve la operación para poder enviarla a otras réplicas.
+
+        `user` es solo una etiqueta para leer el log: no entra en la operación ni en su
+        id, que siguen numerándose por la identidad de autor de esta réplica."""
         op = self.seq.insert(index, char)
         self.oplog.add(op)
-        self._log("local", **describe(op), text=self.seq.text())
+        self._log("local", **describe(op), **user_field(user), text=self.seq.text())
         return op
 
-    def delete(self, index: int):
+    def delete(self, index: int, user: str | None = None):
         op = self.seq.delete(index)
         self.oplog.add(op)
-        self._log("local", **describe(op), text=self.seq.text())
+        self._log("local", **describe(op), **user_field(user), text=self.seq.text())
         return op
 
     def set_online(self, online: bool) -> None:

@@ -33,10 +33,21 @@
     border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text);
     font: 17px/1.5 ui-monospace, "SFMono-Regular", Consolas, monospace;
   }
-  textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  textarea:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #status { color: var(--muted); font-size: 14px; min-height: 1.5em; }
   #status.error { color: var(--off); }
   .where { color: var(--muted); font-size: 13px; font-family: ui-monospace, Consolas, monospace; }
+  form { display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 8px; }
+  input {
+    flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); color: var(--text); font: inherit;
+  }
+  button {
+    font: inherit; padding: 10px 16px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  }
+  .link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 13px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -47,13 +58,22 @@
     <p class="tagline">Write together. Stay in sync.</p>
   </div>
 
+  <form id="ask" hidden>
+    <label for="user-name">¿Cómo te llamas?</label>
+    <div class="row">
+      <input id="user-name" maxlength="40" autocomplete="nickname" required>
+      <button type="submit">Entrar</button>
+    </div>
+    <span class="where">Solo sirve para reconocer tus ediciones en los registros del servidor.</span>
+  </form>
+
   <section id="editor" hidden>
     <div class="head">
-      <strong>Documento compartido</strong>
+      <strong id="hello"></strong>
       <span class="badge" id="badge"></span>
     </div>
     <textarea id="area" spellcheck="false" placeholder="Escribe aquí…"></textarea>
-    <div class="where" id="where"></div>
+    <div class="where"><span id="where"></span> · <button type="button" class="link" id="rename">cambiar nombre</button></div>
   </section>
 
   <span id="status" role="status"></span>
@@ -66,8 +86,10 @@
 // través de una réplica del servidor y consulta su estado cada 500 ms. La réplica
 // la asigna el servidor por turnos; aquí solo se recuerda cuál fue.
 const KEY = "concur.replica";
+const USER_KEY = "concur.user";  // nombre que se muestra y viaja como etiqueta
 const area = document.getElementById("area");
 let replica = null;
+let user = localStorage.getItem(USER_KEY);
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -113,10 +135,10 @@ area.addEventListener("input", () => {
   queue = queue.then(async () => {
     try {
       for (let i = 0; i < removed; i++) {
-        await api("POST", `/replicas/${replica}/delete`, { index: start });
+        await api("POST", `/replicas/${replica}/delete`, { index: start, user });
       }
       for (let i = 0; i < added.length; i++) {
-        await api("POST", `/replicas/${replica}/insert`, { index: start + i, char: added[i] });
+        await api("POST", `/replicas/${replica}/insert`, { index: start + i, char: added[i], user });
       }
     } catch (e) {
       setStatus("Error al enviar la edición: " + e.message, true);
@@ -182,12 +204,33 @@ async function start() {
     return;
   }
   document.getElementById("editor").hidden = false;
+  document.getElementById("hello").textContent = user;
   document.getElementById("where").textContent = "conectado a " + replica;
   refresh();
   setInterval(refresh, 500);
 }
 
-start();
+document.getElementById("ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = document.getElementById("user-name").value.trim();
+  if (!name) return;
+  user = name;
+  localStorage.setItem(USER_KEY, user);
+  document.getElementById("ask").hidden = true;
+  start();
+});
+
+document.getElementById("rename").addEventListener("click", () => {
+  localStorage.removeItem(USER_KEY);
+  location.reload();
+});
+
+if (user) {
+  start();
+} else {
+  document.getElementById("ask").hidden = false;
+  document.getElementById("user-name").focus();
+}
 </script>
 </body>
 </html>

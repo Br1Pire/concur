@@ -77,12 +77,12 @@ class Service:
         except RayTaskError as e:
             raise getattr(e, "cause", e) from None
 
-    def insert(self, name, index: int, char: str) -> dict:
-        self._wait(self._get(name).insert.remote(index, char))
+    def insert(self, name, index: int, char: str, user: str | None = None) -> dict:
+        self._wait(self._get(name).insert.remote(index, char, user))
         return self.state(name)
 
-    def delete(self, name, index: int) -> dict:
-        self._wait(self._get(name).delete.remote(index))
+    def delete(self, name, index: int, user: str | None = None) -> dict:
+        self._wait(self._get(name).delete.remote(index, user))
         return self.state(name)
 
     def go_offline(self, name) -> dict:
