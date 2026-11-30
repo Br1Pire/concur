@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 59 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 61 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -58,7 +58,7 @@ puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través d
 python scripts/serve.py
 ```
 
-Levanta tres réplicas (`a`, `b` y `c`), cada una en su proceso, y la API HTTP en el
+Levanta tres réplicas (`nodo1`, `nodo2` y `nodo3`), cada una en su proceso, y la API HTTP en el
 puerto 8000. Abre `http://localhost:8000` en el navegador (en WSL2, el navegador de
 Windows también llega a `localhost:8000`). Para parar, `Ctrl+C`.
 
@@ -73,9 +73,9 @@ La API también se puede usar con `curl`:
 
 ```sh
 curl localhost:8000/replicas
-curl -X POST localhost:8000/replicas/a/insert -d '{"index":0,"char":"h"}'
-curl -X POST localhost:8000/replicas/c/offline
-curl -X POST localhost:8000/replicas/c/online
+curl -X POST localhost:8000/replicas/nodo1/insert -d '{"index":0,"char":"h","user":"Ana"}'
+curl -X POST localhost:8000/replicas/nodo3/offline
+curl -X POST localhost:8000/replicas/nodo3/online
 ```
 
 Todas las operaciones y sus errores están en [docs/CONTRATO.md](docs/CONTRATO.md).
@@ -92,9 +92,11 @@ para otros dispositivos y un QR:
 ```
 
 La dirección se abre en cualquier dispositivo de la misma red (otra laptop, o el móvil
-escaneando el QR). Cada dispositivo es un cliente: no elige servidor, el sistema le asigna una
+escaneando el QR). La primera vez pide un nombre, que aparece como `"user"` en el log de la
+réplica junto a cada edición; es solo una etiqueta para leer los registros, no forma parte de la
+operación ni de su identificador. Cada dispositivo es un cliente: no elige servidor, el sistema le asigna una
 réplica por turnos (`POST /assign`) y el navegador recuerda cuál fue. La réplica asignada se
-ve en pequeño bajo el editor; `/client?replica=b` fuerza una concreta. El panel sigue mostrando
+ve en pequeño bajo el editor; `/client?replica=nodo2` fuerza una concreta. El panel sigue mostrando
 todas las réplicas y permite desconectarlas.
 
 Conviene tener en cuenta:

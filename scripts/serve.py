@@ -1,6 +1,6 @@
 """Levanta las réplicas y la API HTTP en el puerto 8000.
 
-Uso, desde la raíz del repositorio:  python scripts/serve.py [--port 8000] [--replicas a b c] [--local] [--ip IP]
+Uso, desde la raíz del repositorio:  python scripts/serve.py [--port 8000] [--replicas nodo1 nodo2 nodo3] [--local] [--ip IP]
 Se detiene con Ctrl+C. Los logs de las réplicas quedan en out/logs/serve/.
 
 Por defecto queda abierto a la red local: imprime la dirección para otros
@@ -86,7 +86,7 @@ def banner(names, port, local, ip=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--replicas", nargs="+", default=["a", "b", "c"])
+    parser.add_argument("--replicas", nargs="+", default=["nodo1", "nodo2", "nodo3"])
     parser.add_argument("--sync-interval", type=float, default=1.0)
     parser.add_argument("--local", action="store_true", help="solo esta máquina, sin abrir a la red")
     parser.add_argument("--ip", help="IP que se anuncia a los clientes, si la detectada no es la buena")
