@@ -41,6 +41,7 @@ Cada réplica es un proceso independiente con su propia copia del documento. **L
 | Componente | Archivo | Qué hace | Estado que guarda |
 |---|---|---|---|
 | Página web | `web/index.html` | Dibuja las réplicas, traduce lo que se escribe en `insert` y `delete`, consulta el estado cada 500 ms | ninguno (todo está en el servidor) |
+| Página de cliente | `web/client.html` | Un solo editor conectado a una réplica (`/client?replica=b`), para usar desde otro dispositivo de la red local | ninguno |
 | API HTTP | `concur/http_api.py` | Traduce peticiones HTTP a llamadas de `Service`; sirve la página | ninguno |
 | `Service` | `concur/service.py` | Crea el registro y las réplicas, ofrece las operaciones del contrato | referencias a las réplicas |
 | Réplica | `concur/replica.py` | Una copia del documento: edición local, aplicar operaciones de otras, vector, modo desconectado, log de eventos. Tiene un nombre estable (`b`) y una identidad de autor nueva en cada arranque (`b-598c7385`) | `Sequence` y `OpLog` en memoria; log JSON en disco (no se usa para recuperar) |

@@ -30,6 +30,8 @@ class Service:
         ray.get([self.registry.register.remote(n, r) for n, r in self.replicas.items()])
 
         self._rng = random.Random()
+        self._next_client = 0  # turno del próximo cliente (round-robin)
+        self._assign_lock = threading.Lock()  # la API atiende peticiones en paralelo
         self._stop = threading.Event()
         self._thread = None
         if sync_interval:  # sincronización de fondo; sin intervalo, solo bajo petición
@@ -53,6 +55,15 @@ class Service:
         if name not in self.replicas:
             raise NotFound(name)
         return self.replicas[name]
+
+    def assign(self) -> str:
+        """Reparte los clientes entre las réplicas por turnos (round-robin), para que el
+        cliente no tenga que elegir servidor."""
+        with self._assign_lock:
+            names = self.names()
+            name = names[self._next_client % len(names)]
+            self._next_client += 1
+        return name
 
     def state(self, name) -> dict:
         return ray.get(self._get(name).state.remote())

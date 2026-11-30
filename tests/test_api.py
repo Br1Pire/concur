@@ -41,6 +41,11 @@ def test_offline_replica_edits_locally_and_catches_up_on_reconnect(api):
     assert state["text"] == api("GET", "/replicas/b")[1]["text"]
 
 
+def test_assign_hands_out_replicas_in_turn(api):
+    turns = [api("POST", "/assign")[1]["replica"] for _ in range(3)]
+    assert turns == ["a", "b", "a"]
+
+
 def test_errors_are_reported_with_the_right_status(api):
     assert api("GET", "/replicas/zzz")[0] == 404
     assert api("GET", "/nada")[0] == 404
@@ -51,9 +56,30 @@ def test_errors_are_reported_with_the_right_status(api):
     assert api("POST", "/replicas/a/delete", {"index": 0})[0] == 400  # documento vacío
 
 
+def test_by_default_the_server_listens_only_on_this_machine(ray_cluster):
+    from concur.http_api import make_server
+    from concur.service import Service
+
+    service = Service(["a"])
+    server = make_server(service, port=0)
+    try:
+        assert server.server_address[0] == "127.0.0.1"
+    finally:
+        server.server_close()
+        service.close()
+
+
 def test_serves_the_web_page(api):
     with urllib.request.urlopen(api.base + "/") as resp:
         assert resp.status == 200
         assert resp.headers["Content-Type"].startswith("text/html")
         page = resp.read().decode("utf-8")
     assert "Concur" in page and "/replicas" in page
+
+
+def test_serves_the_client_page(api):
+    with urllib.request.urlopen(api.base + "/client?replica=a") as resp:
+        assert resp.status == 200
+        assert resp.headers["Content-Type"].startswith("text/html")
+        page = resp.read().decode("utf-8")
+    assert "Concur" in page and "/replicas/" in page

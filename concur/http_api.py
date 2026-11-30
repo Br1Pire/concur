@@ -1,6 +1,7 @@
 """API HTTP del editor. Solo traduce peticiones a llamadas de `Service`.
 
-    GET  /                              la página web (web/index.html)
+    GET  /                              el panel con todas las réplicas (web/index.html)
+    GET  /client?replica=<nombre>       editor de un solo cliente (web/client.html)
     GET  /replicas                      estado de todas las réplicas
     GET  /replicas/<nombre>             estado de una
     POST /replicas/<nombre>/insert      {"index": 0, "char": "x"}
@@ -8,6 +9,7 @@
     POST /replicas/<nombre>/offline     desconecta (sigue editando en local)
     POST /replicas/<nombre>/online      reconecta y la pone al día
     POST /sync                          fuerza una ronda de sincronización
+    POST /assign                        asigna una réplica a un cliente nuevo, por turnos
 """
 
 import json
@@ -16,7 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from concur.service import NotFound, Service
 
-PAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "index.html")
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+PAGES = {"": "index.html", "client": "client.html"}  # ruta -> archivo de web/
 
 
 def field(body: dict, key: str):
@@ -29,6 +32,8 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict):
     """Devuelve (código HTTP, datos). Lanza NotFound o ValueError."""
     if parts == ["replicas"] and method == "GET":
         return 200, [service.state(n) for n in service.names()]
+    if parts == ["assign"] and method == "POST":
+        return 200, {"replica": service.assign()}
     if parts == ["sync"] and method == "POST":
         service.sync_now()
         return 200, {"ok": True}
@@ -62,8 +67,9 @@ def make_handler(service: Service):
 
         def _handle(self, method):
             parts = [p for p in self.path.split("?")[0].split("/") if p]
-            if method == "GET" and not parts:
-                with open(PAGE, "rb") as f:
+            route = "/".join(parts)
+            if method == "GET" and route in PAGES:
+                with open(os.path.join(WEB, PAGES[route]), "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8")
                 return
             try:
@@ -94,6 +100,7 @@ def make_handler(service: Service):
     return Handler
 
 
-def make_server(service: Service, port: int = 8000) -> ThreadingHTTPServer:
-    # Solo local: es una demo sin autenticación.
-    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(service))
+def make_server(service: Service, port: int = 8000, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+    # Por defecto solo local: la API no tiene autenticación. Abrirla a la red
+    # (host="0.0.0.0") es una decisión explícita de quien la arranca.
+    return ThreadingHTTPServer((host, port), make_handler(service))
