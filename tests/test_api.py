@@ -228,3 +228,46 @@ def test_a_restarted_server_comes_back_empty_with_a_new_identity(api):
     assert state["text"] == "" and state["id"] != old_id  # F1 con reinicio
     api("POST", "/sync")
     assert api("GET", "/replicas/a")[1]["text"] == "h"  # la recupera de b
+
+
+def test_connect_is_empty_when_nothing_is_announced(api):
+    assert api("GET", "/connect") == (200, {"url": None, "qr": None})
+
+
+def test_connect_gives_the_address_for_other_devices_and_its_qr(ray_cluster):
+    import json
+    import threading
+
+    from concur.http_api import make_server
+    from concur.service import Service
+
+    service = Service(["a"])
+    server = make_server(service, port=0, client_url="http://192.168.1.50:8000/client")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/connect") as resp:
+            data = json.load(resp)
+    finally:
+        server.shutdown()
+        server.server_close()
+        service.close()
+    assert data["url"] == "http://192.168.1.50:8000/client"
+    assert data["qr"].startswith("<svg")
+
+
+def test_the_server_keeps_the_connection_open_between_requests(api):
+    import http.client
+
+    host, port = api.base.removeprefix("http://").split(":")
+    conn = http.client.HTTPConnection(host, int(port))
+    try:
+        sockets = []
+        for _ in range(3):
+            conn.request("GET", "/replicas/a")
+            resp = conn.getresponse()
+            resp.read()
+            assert resp.status == 200 and resp.version == 11
+            sockets.append(conn.sock)
+        assert sockets[0] is not None and all(s is sockets[0] for s in sockets)  # la misma conexión
+    finally:
+        conn.close()

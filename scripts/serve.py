@@ -68,22 +68,22 @@ def row(label, value):
     return f"  {label + ':':<34} {value}"
 
 
-def banner(names, port, local, ip=None, log_dir=None):
+def banner(names, port, local, client_url=None, log_dir=None):
     lines = [
         f"Concur: réplicas {', '.join(names)}",
         "",
-        row("Panel de servidores", f"http://localhost:{port}"),
-        row("Historia (logs de todos)", f"http://localhost:{port}/history"),
+        # 127.0.0.1 y no localhost: en Windows con WSL, localhost prueba antes IPv6 y
+        # tarda unos 200 ms en cada conexión nueva.
+        row("Panel de servidores", f"http://127.0.0.1:{port}"),
+        row("Historia (logs de todos)", f"http://127.0.0.1:{port}/history"),
     ]
     if log_dir:
         lines.append(row("Logs de esta sesión", os.path.relpath(log_dir, ROOT) + "/"))
     if local:
         lines.append("  Solo esta máquina (--local).")
     else:
-        ip = ip or lan_ip()
-        if ip:
-            url = f"http://{ip}:{port}/client"
-            lines += [row("Cliente para otros dispositivos", url), "", qr_text(url)]
+        if client_url:
+            lines += [row("Cliente para otros dispositivos", client_url), "", qr_text(client_url)]
         else:
             lines.append(f"  No se encontró la IP de la red; usa --ip <IP> o entra en http://<IP>:{port}/client")
         lines.append("  Sin autenticación: cualquiera en esta red puede leer y editar. --local lo cierra.")
@@ -104,8 +104,11 @@ def main():
     # Una carpeta por arranque: así la historia de una sesión no se mezcla con la anterior.
     log_dir = os.path.join(ROOT, "out", "logs", "serve", time.strftime("%Y-%m-%d_%H%M%S"))
     service = Service(args.replicas, log_dir, args.sync_interval)
-    server = make_server(service, args.port, "127.0.0.1" if args.local else "0.0.0.0")
-    print(banner(args.replicas, args.port, args.local, args.ip, log_dir), flush=True)
+    # La dirección para otros dispositivos se calcula al arrancar, en esta máquina y esta red.
+    ip = None if args.local else (args.ip or lan_ip())
+    client_url = f"http://{ip}:{args.port}/client" if ip else None
+    server = make_server(service, args.port, "127.0.0.1" if args.local else "0.0.0.0", client_url)
+    print(banner(args.replicas, args.port, args.local, client_url, log_dir), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

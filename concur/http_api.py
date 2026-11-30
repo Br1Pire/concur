@@ -18,12 +18,17 @@
     POST /clients/<id>/move             {"replica": "nodo3"}: el cliente pasará a esa réplica
     GET  /logs?replica=&user=&limit=    registros (JSON); sin replica, todos mezclados por tiempo
     GET  /history                       página que muestra esos registros (web/history.html)
+    GET  /connect                       dirección para conectar otros dispositivos y su QR (SVG)
 """
 
 import json
 import os
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
+
+import qrcode
+import qrcode.image.svg
 
 from concur.service import NotFound, Service, Unavailable
 
@@ -51,9 +56,24 @@ def user_label(body: dict):
     return user.strip() or None
 
 
-def dispatch(service: Service, method: str, parts: list[str], body: dict, query: dict | None = None):
+@lru_cache
+def connect_info(url: str | None) -> dict:
+    """Dirección por la que otros dispositivos abren el cliente, y su QR como SVG.
+
+    Sin dirección (servidor arrancado con --local), no hay nada que anunciar.
+    """
+    if not url:
+        return {"url": None, "qr": None}
+    image = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=2)
+    return {"url": url, "qr": image.to_string(encoding="unicode")}
+
+
+def dispatch(service: Service, method: str, parts: list[str], body: dict, query: dict | None = None,
+             client_url: str | None = None):
     """Devuelve (código HTTP, datos). Lanza NotFound o ValueError."""
     query = query or {}
+    if parts == ["connect"] and method == "GET":
+        return 200, connect_info(client_url)
     if parts == ["logs"] and method == "GET":
         limit = min(max(int(query.get("limit", 500)), 1), 5000)
         return 200, service.logs(query.get("replica"), query.get("user"), limit)
@@ -102,8 +122,14 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict, query:
     raise NotFound(method + " /" + "/".join(parts))
 
 
-def make_handler(service: Service):
+def make_handler(service: Service, client_url: str | None = None):
     class Handler(BaseHTTPRequestHandler):
+        # HTTP/1.1 deja la conexión abierta entre peticiones: el navegador no paga una
+        # conexión nueva por cada letra. Toda respuesta lleva Content-Length, que es lo
+        # que permite saber dónde acaba. Una conexión sin uso se cierra a los 60 s.
+        protocol_version = "HTTP/1.1"
+        timeout = 60
+
         def do_GET(self):
             self._handle("GET")
 
@@ -126,7 +152,7 @@ def make_handler(service: Service):
                     body = json.loads(self.rfile.read(length))
                     if not isinstance(body, dict):
                         raise ValueError("el cuerpo debe ser un objeto JSON")
-                status, data = dispatch(service, method, parts, body, query)
+                status, data = dispatch(service, method, parts, body, query, client_url)
             except NotFound as e:
                 status, data = 404, {"error": f"no existe: {e}"}
             except Unavailable as e:
@@ -149,7 +175,9 @@ def make_handler(service: Service):
     return Handler
 
 
-def make_server(service: Service, port: int = 8000, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def make_server(service: Service, port: int = 8000, host: str = "127.0.0.1",
+                client_url: str | None = None) -> ThreadingHTTPServer:
     # Por defecto solo local: la API no tiene autenticación. Abrirla a la red
-    # (host="0.0.0.0") es una decisión explícita de quien la arranca.
-    return ThreadingHTTPServer((host, port), make_handler(service))
+    # (host="0.0.0.0") es una decisión explícita de quien la arranca. `client_url`
+    # es la dirección que se anuncia a otros dispositivos (panel y QR).
+    return ThreadingHTTPServer((host, port), make_handler(service, client_url))
