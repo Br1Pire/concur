@@ -1,6 +1,6 @@
 # Contrato de comportamiento de Concur
 
-Versión 1.3 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
+Versión 1.4 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
 
 Este documento describe **lo que se puede observar desde fuera** del sistema. No dice cómo se ejecuta ni qué tecnología hay debajo: cualquier implementación que cumpla esto es válida. Las garantías G1 a G7 son lo que debe sobrevivir a un rediseño interno.
 
@@ -25,14 +25,15 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 | Desconectar | `POST /replicas/<r>/offline` | `r` deja de enviar y recibir; sigue editando | estado de `r` |
 | Reconectar | `POST /replicas/<r>/online` | `r` se conecta y se pone al día con las demás conectadas | estado de `r` y `received` (nº de operaciones recibidas) |
 | Sincronizar | `POST /sync` | una ronda de intercambio entre réplicas conectadas | `{"ok": true}` |
-| Latido de cliente | `POST /replicas/<r>/heartbeat` con `{"client": id}` y, opcional, `"user"` | anota que ese cliente usa `r`; se olvida 3 s después del último latido | `{"ok": true}` |
+| Latido de cliente | `POST /replicas/<r>/heartbeat` con `{"client": id}` y, opcional, `"user"` | anota que ese cliente usa `r`; se olvida 3 s después del último latido | `{"replica": "<r2>"}`: la réplica que el cliente debe usar (`r`, u otra si se pidió moverlo) |
+| Mover cliente | `POST /clients/<id>/move` con `{"replica": "<r2>"}` | el cliente pasará a `r2`; se le dice en su próximo latido | `{"ok": true}`; 404 si el cliente no tiene un latido reciente o `r2` no existe |
 | Asignar réplica | `POST /assign` | elige la réplica por la que editará un cliente nuevo, por turnos entre todas | `{"replica": "<r>"}` |
 
 **Observación.** `GET /logs` (con `replica`, `user` y `limit` opcionales) devuelve los registros de una réplica, o de todas mezclados por tiempo. Con `user`, devuelve las ediciones de ese cliente y su llegada a las demás réplicas. No cambia el estado.
 
 **`user`** es el nombre de quien edita, de hasta 40 caracteres. Solo es una etiqueta en el registro de la réplica: no cambia el resultado de la edición ni el identificador de la operación.
 
-**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) `pending` (operaciones recibidas que esperan a aquello de lo que dependen) y `clients` (nombres de los clientes que han mandado un latido a esa réplica en los últimos 3 s; no forma parte del documento).
+**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) `pending` (operaciones recibidas que esperan a aquello de lo que dependen) y `clients` (los clientes que han mandado un latido a esa réplica en los últimos 3 s, como `{"id", "user"}`; no forma parte del documento).
 
 **Errores:**
 
@@ -97,3 +98,4 @@ El contrato **no fija** cuál de los dos órdenes (`"yx"` o `"xy"`) sale en una 
 | 1.1 | 2026-11-29 | Nueva operación *Asignar réplica*, para que un cliente no tenga que elegir servidor; la demo se abre a la red local salvo con `--local`; campo opcional `user` en insertar y borrar; réplicas por defecto `nodo1` a `nodo3`. Las garantías G1 a G7 no cambian. |
 | 1.2 | 2026-11-29 | Nueva operación *Latido de cliente* y campo `clients` en el estado, para ver qué clientes usa cada réplica. Las garantías G1 a G7 no cambian. |
 | 1.3 | 2026-11-29 | Nueva operación de observación `GET /logs` (registros de las réplicas, filtrables). Las garantías G1 a G7 no cambian. |
+| 1.4 | 2026-11-29 | Nueva operación *Mover cliente*; el latido responde la réplica que debe usar el cliente; `clients` pasa a ser una lista de `{id, user}`. Las garantías G1 a G7 no cambian. |

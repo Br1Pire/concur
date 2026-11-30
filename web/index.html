@@ -59,12 +59,25 @@
   a { color: var(--accent); }
   .meta { color: var(--muted); font-size: 13px; font-family: ui-monospace, Consolas, monospace; min-height: 1.4em; }
   .hint { color: var(--off); font-size: 13px; min-height: 1.3em; }
+  .clients ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .clients li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  select {
+    font: inherit; font-size: 13px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text);
+  }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #testers-wrap { max-width: 1100px; margin: 24px auto 0; }
+  #testers-wrap h2 { font-size: 18px; margin: 0 0 4px; }
+  #testers { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin-top: 10px; }
+  .tester { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .tester-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .tester iframe { width: 100%; height: 290px; border: 0; display: block; background: var(--bg); }
 </style>
 </head>
 <body>
 <header>
   <h1>Concur · Panel de servidores</h1>
-  <p class="tagline">Cada tarjeta es un servidor con su copia del documento. Aquí no se escribe: se escribe desde los clientes.</p>
+  <p class="tagline">Cada tarjeta es un servidor con su copia del documento. Se escribe desde los clientes: en otra pestaña, en otro dispositivo o con un cliente de prueba dentro de este panel.</p>
   <div class="bar">
     <button id="open-client" type="button" class="primary">Abrir un cliente</button>
     <button id="sync-now" type="button">Sincronizar ahora</button>
@@ -73,6 +86,12 @@
   </div>
 </header>
 <main id="replicas" aria-label="Servidores"></main>
+
+<section id="testers-wrap" hidden>
+  <h2>Clientes de prueba</h2>
+  <p class="tagline">Editores conectados a un servidor desde este panel. Cerrarlo mata el cliente: deja de mandar latidos y desaparece de su servidor en unos segundos.</p>
+  <div id="testers"></div>
+</section>
 
 <script>
 "use strict";
@@ -105,7 +124,7 @@ function makeCard(name) {
     <div class="clients"></div>
     <div class="hint"></div>
     <div class="meta"></div>
-    <div class="actions"><button type="button"></button> <a target="_blank">Ver log</a></div>`;
+    <div class="actions"><button type="button" class="toggle"></button><button type="button" class="tester-btn">Cliente de prueba aquí</button><a target="_blank">Ver log</a></div>`;
   el.querySelector("h2").textContent = "Servidor " + name;
   el.querySelector(".actions a").href = "/history?replica=" + encodeURIComponent(name);
   const card = {
@@ -115,10 +134,12 @@ function makeCard(name) {
     badge: el.querySelector(".badge"),
     hint: el.querySelector(".hint"),
     meta: el.querySelector(".meta"),
-    button: el.querySelector("button"),
+    button: el.querySelector("button.toggle"),
     online: true,
+    clientsKey: null,  // para no redibujar la lista (y sus selectores) si no cambió
   };
   card.button.addEventListener("click", () => toggle(card));
+  el.querySelector(".tester-btn").addEventListener("click", () => addTester(name));
   document.getElementById("replicas").append(el);
   return card;
 }
@@ -140,7 +161,65 @@ async function toggle(card) {
   }
 }
 
+// Lista de clientes de un servidor, cada uno con un selector para moverlo a otro.
+function renderClients(card, clients, names) {
+  const key = JSON.stringify(clients) + "|" + names.join();
+  if (card.clientsKey === key) return;
+  card.clientsKey = key;
+  card.clients.innerHTML = "<strong>Clientes:</strong> ";
+  if (!clients.length) {
+    card.clients.append("ninguno");
+    return;
+  }
+  const ul = document.createElement("ul");
+  for (const c of clients) {
+    const li = document.createElement("li");
+    const who = document.createElement("span");
+    who.textContent = c.user;
+    who.title = "id " + c.id;
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", "Mover a " + c.user + " a otro servidor");
+    sel.append(new Option("mover a…", ""));
+    for (const n of names) if (n !== card.name) sel.append(new Option(n, n));
+    sel.addEventListener("change", () => moveClient(c, sel.value));
+    li.append(who, sel);
+    ul.append(li);
+  }
+  card.clients.append(ul);
+}
+
+async function moveClient(client, target) {
+  if (!target) return;
+  try {
+    await api("POST", `/clients/${client.id}/move`, { replica: target });
+    setStatus(`${client.user} pasará a ${target} en su próximo latido (hasta 1 s).`);
+  } catch (e) {
+    setStatus("No se pudo mover: " + e.message, true);
+  }
+}
+
+let testers = 0;
+function addTester(replica) {
+  testers++;
+  const id = "prueba" + Math.random().toString(36).slice(2, 8);
+  const user = "prueba-" + testers;
+  const box = document.createElement("div");
+  box.className = "tester";
+  box.innerHTML = `<div class="tester-head"><strong></strong><button type="button">Cerrar (matar cliente)</button></div><iframe></iframe>`;
+  box.querySelector("strong").textContent = user;
+  box.querySelector("iframe").title = "Cliente de prueba " + user;
+  box.querySelector("iframe").src = "/client?" + new URLSearchParams({ embed: "1", id, user, replica });
+  box.querySelector("button").addEventListener("click", () => {
+    box.remove();
+    document.getElementById("testers-wrap").hidden = !document.getElementById("testers").children.length;
+    setStatus(`${user} cerrado: desaparecerá de su servidor cuando caduque su último latido (3 s).`);
+  });
+  document.getElementById("testers").append(box);
+  document.getElementById("testers-wrap").hidden = false;
+}
+
 function render(states) {
+  const names = states.map((s) => s.name);
   for (const s of states) {
     const card = cards[s.name] || (cards[s.name] = makeCard(s.name));
     card.online = s.online;
@@ -150,8 +229,7 @@ function render(states) {
     card.button.className = s.online ? "" : "primary";
     card.hint.textContent = s.online ? "" : "Aislado de los demás servidores: lo que escriban sus clientes se queda aquí hasta reconectar.";
     card.doc.textContent = s.text;
-    card.clients.innerHTML = "<strong>Clientes:</strong> ";
-    card.clients.append(s.clients.length ? s.clients.join(", ") : "ninguno");
+    renderClients(card, s.clients, names);
     const vector = Object.entries(s.vector).map(([k, v]) => `${k}:${v}`).join(" ") || "vacío";
     card.meta.textContent = `vector ${vector}` + (s.pending ? ` · en espera ${s.pending}` : "");
   }

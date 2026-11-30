@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 66 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 68 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -69,6 +69,12 @@ Hay dos páginas, porque hay dos papeles distintos:
 - **Cliente** (`/client`): un editor. Cada pestaña o dispositivo es un cliente distinto, pide su
   nombre y el sistema le asigna una réplica por turnos. El botón **Abrir un cliente** del panel
   abre uno en una pestaña nueva.
+
+Desde el panel también se puede, en cada servidor: abrir un **cliente de prueba** dentro del propio
+panel (se cierra con *Cerrar*, y entonces deja de mandar latidos y desaparece de la lista en unos
+segundos) y **mover** cualquier cliente a otro servidor. Desde el cliente se puede cambiar de servidor
+con el selector y cambiar el nombre. Al cambiar de servidor, el cliente espera a que salgan sus
+ediciones pendientes, porque se envían por posición sobre el texto del servidor anterior.
 
 Qué probar:
 
