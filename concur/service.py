@@ -41,6 +41,7 @@ class Service:
         # Clientes vistos: id -> (réplica, nombre, instante del último latido). Es estado
         # con caducidad: si un cliente deja de mandar latidos, desaparece solo.
         self._clients = {}
+        self._moves = {}  # cliente -> réplica a la que debe pasar (se le dice en su próximo latido)
         self._client_ttl = client_ttl
         self._clients_lock = threading.Lock()
         self._stop = threading.Event()
@@ -76,19 +77,43 @@ class Service:
             self._next_client += 1
         return name
 
-    def heartbeat(self, name, client: str, user: str | None) -> None:
-        """Un cliente avisa de que sigue editando a través de la réplica `name`."""
+    def heartbeat(self, name, client: str, user: str | None) -> str:
+        """Un cliente avisa de que sigue editando a través de la réplica `name`.
+
+        Devuelve la réplica que debe usar: la misma, o otra si se pidió moverlo. El
+        cliente no la elige solo; es la forma en que el sistema le redirige.
+        """
         self._get(name)
         with self._clients_lock:
             self._clients[client] = (name, user, time.monotonic())
+            target = self._moves.get(client, name)
+            if target == name:
+                self._moves.pop(client, None)  # ya está donde debe
+            return target
 
-    def clients_of(self, name) -> list[str]:
-        """Nombres de los clientes que usan esta réplica, según latidos recientes."""
-        now = time.monotonic()
+    def move_client(self, client: str, name) -> None:
+        """Pide que un cliente pase a la réplica `name`; cambiará en su próximo latido."""
+        self._get(name)
         with self._clients_lock:
-            for client in [c for c, (_, _, seen) in self._clients.items() if now - seen > self._client_ttl]:
-                del self._clients[client]
-            return sorted(user or "anónimo" for replica, user, _ in self._clients.values() if replica == name)
+            self._expire()
+            if client not in self._clients:
+                raise NotFound(f"cliente {client}")
+            self._moves[client] = name
+
+    def clients_of(self, name) -> list[dict]:
+        """Clientes que usan esta réplica, según latidos recientes: [{"id", "user"}]."""
+        with self._clients_lock:
+            self._expire()
+            found = [{"id": c, "user": user or "anónimo"}
+                     for c, (replica, user, _) in self._clients.items() if replica == name]
+        return sorted(found, key=lambda c: (c["user"], c["id"]))
+
+    def _expire(self) -> None:
+        """Olvida a los clientes sin latido reciente (llamar con el cerrojo tomado)."""
+        now = time.monotonic()
+        for client in [c for c, (_, _, seen) in self._clients.items() if now - seen > self._client_ttl]:
+            del self._clients[client]
+            self._moves.pop(client, None)
 
     def logs(self, name=None, user=None, limit=500) -> list[dict]:
         """Registros de una réplica, o de todas mezclados por tiempo: la historia del sistema.

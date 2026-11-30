@@ -10,7 +10,9 @@
     POST /replicas/<nombre>/online      reconecta y la pone al día
     POST /sync                          fuerza una ronda de sincronización
     POST /assign                        asigna una réplica a un cliente nuevo, por turnos
-    POST /replicas/<nombre>/heartbeat   {"client": "k3x9", "user": "Ana"}: el cliente sigue ahí
+    POST /replicas/<nombre>/heartbeat   {"client": "k3x9", "user": "Ana"}: el cliente sigue ahí;
+                                        responde la réplica que debe usar
+    POST /clients/<id>/move             {"replica": "nodo3"}: el cliente pasará a esa réplica
     GET  /logs?replica=&user=&limit=    registros (JSON); sin replica, todos mezclados por tiempo
     GET  /history                       página que muestra esos registros (web/history.html)
 """
@@ -80,8 +82,13 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict, query:
                 client = field(body, "client")
                 if not isinstance(client, str) or not 0 < len(client) <= MAX_CLIENT_ID:
                     raise ValueError(f"'client' debe ser texto de 1 a {MAX_CLIENT_ID} caracteres")
-                service.heartbeat(name, client, user_label(body))
-                return 200, {"ok": True}
+                return 200, {"replica": service.heartbeat(name, client, user_label(body))}
+    if len(parts) == 3 and parts[0] == "clients" and parts[2] == "move" and method == "POST":
+        target = field(body, "replica")
+        if not isinstance(target, str):
+            raise ValueError("'replica' debe ser texto")
+        service.move_client(parts[1], target)
+        return 200, {"ok": True}
     raise NotFound(method + " /" + "/".join(parts))
 
 

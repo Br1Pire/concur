@@ -71,14 +71,33 @@ def test_user_label_goes_to_the_log_but_not_into_the_operation(ray_cluster, tmp_
 
 
 def test_heartbeat_lists_each_client_on_its_own_replica(api):
-    api("POST", "/replicas/a/heartbeat", {"client": "k1", "user": "Ana"})
+    assert api("POST", "/replicas/a/heartbeat", {"client": "k1", "user": "Ana"}) == (200, {"replica": "a"})
     api("POST", "/replicas/a/heartbeat", {"client": "k2"})
     api("POST", "/replicas/b/heartbeat", {"client": "k3", "user": "Luis"})
-    assert api("GET", "/replicas/a")[1]["clients"] == ["Ana", "anónimo"]
-    assert api("GET", "/replicas/b")[1]["clients"] == ["Luis"]
+    assert api("GET", "/replicas/a")[1]["clients"] == [{"id": "k1", "user": "Ana"}, {"id": "k2", "user": "anónimo"}]
+    assert api("GET", "/replicas/b")[1]["clients"] == [{"id": "k3", "user": "Luis"}]
     assert api("POST", "/replicas/zzz/heartbeat", {"client": "k1"})[0] == 404
     assert api("POST", "/replicas/a/heartbeat", {})[0] == 400  # falta client
     assert api("POST", "/replicas/a/heartbeat", {"client": ""})[0] == 400
+
+
+def test_a_moved_client_is_told_on_its_next_heartbeat(api):
+    api("POST", "/replicas/a/heartbeat", {"client": "k1", "user": "Ana"})
+    assert api("POST", "/clients/k1/move", {"replica": "b"}) == (200, {"ok": True})
+    # Sigue en a hasta su próximo latido, que le dice adónde ir.
+    assert api("POST", "/replicas/a/heartbeat", {"client": "k1", "user": "Ana"})[1] == {"replica": "b"}
+    assert api("POST", "/replicas/b/heartbeat", {"client": "k1", "user": "Ana"})[1] == {"replica": "b"}
+    assert api("GET", "/replicas/a")[1]["clients"] == []
+    assert api("GET", "/replicas/b")[1]["clients"] == [{"id": "k1", "user": "Ana"}]
+    # Una vez en b, la orden ya está cumplida: volver a latir en b no lo mueve.
+    assert api("POST", "/replicas/b/heartbeat", {"client": "k1"})[1] == {"replica": "b"}
+
+
+def test_moving_needs_a_live_client_and_an_existing_replica(api):
+    api("POST", "/replicas/a/heartbeat", {"client": "k1"})
+    assert api("POST", "/clients/nadie/move", {"replica": "b"})[0] == 404
+    assert api("POST", "/clients/k1/move", {"replica": "zzz"})[0] == 404
+    assert api("POST", "/clients/k1/move", {})[0] == 400
 
 
 def test_a_client_that_stops_sending_heartbeats_disappears(ray_cluster):
@@ -89,7 +108,7 @@ def test_a_client_that_stops_sending_heartbeats_disappears(ray_cluster):
     service = Service(["a"], client_ttl=0.2)
     try:
         service.heartbeat("a", "k1", "Ana")
-        assert service.clients_of("a") == ["Ana"]
+        assert service.clients_of("a") == [{"id": "k1", "user": "Ana"}]
         time.sleep(0.3)
         assert service.clients_of("a") == []
     finally:

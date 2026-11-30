@@ -49,12 +49,20 @@
   }
   .link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 13px; }
   a { color: var(--accent); }
+  select {
+    font: inherit; font-size: 13px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text);
+  }
   [hidden] { display: none !important; }
+  /* Dentro del panel (clientes de prueba): sin cabecera y más compacto. */
+  body.embed { padding: 8px; }
+  body.embed .brand { display: none; }
+  body.embed textarea { min-height: 140px; font-size: 15px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div>
+  <div class="brand">
     <h1>Concur</h1>
     <p class="tagline">Write together. Stay in sync.</p>
   </div>
@@ -74,7 +82,11 @@
       <span class="badge" id="badge"></span>
     </div>
     <textarea id="area" spellcheck="false" placeholder="Escribe aquí…"></textarea>
-    <div class="where"><span id="where"></span> · <button type="button" class="link" id="rename">cambiar nombre</button> · <a id="mine" target="_blank">mis ediciones</a></div>
+    <div class="where">
+      <label>servidor <select id="server" aria-label="Servidor al que está conectado este cliente"></select></label>
+      · <button type="button" class="link" id="rename">cambiar nombre</button>
+      · <a id="mine" target="_blank">mis ediciones</a>
+    </div>
   </section>
 
   <span id="status" role="status"></span>
@@ -85,20 +97,27 @@
 
 // Cliente de un solo documento: este dispositivo no guarda el documento, edita a
 // través de una réplica del servidor y consulta su estado cada 500 ms. La réplica
-// la asigna el servidor por turnos; aquí solo se recuerda cuál fue.
+// la asigna el servidor por turnos, y puede cambiarse después (desde aquí o desde
+// el panel); el cambio se avisa en la respuesta al latido.
 //
 // Réplica, nombre e id se guardan por pestaña (sessionStorage): cada pestaña es un
 // cliente distinto, y recargar no cambia nada. localStorage solo recuerda el último
-// nombre usado, para proponerlo en una pestaña nueva.
+// nombre usado, para proponerlo en una pestaña nueva. Los clientes de prueba del
+// panel (?embed=1) reciben id, nombre y réplica por la URL y no guardan nada, porque
+// todos los iframes de una pestaña comparten el mismo sessionStorage.
 const KEY = "concur.replica";
 const USER_KEY = "concur.user";
 const ID_KEY = "concur.client";
+const params = new URLSearchParams(location.search);
+const embedded = params.get("embed") === "1";
 const area = document.getElementById("area");
+const serverSel = document.getElementById("server");
 let replica = null;
-let user = sessionStorage.getItem(USER_KEY);
+let user = embedded ? params.get("user") : sessionStorage.getItem(USER_KEY);
 // crypto.randomUUID solo existe en https o localhost; en la red local se sirve por http.
-const clientId = sessionStorage.getItem(ID_KEY) || Math.random().toString(36).slice(2, 12);
-sessionStorage.setItem(ID_KEY, clientId);
+const clientId = (embedded && params.get("id")) || sessionStorage.getItem(ID_KEY) || Math.random().toString(36).slice(2, 12);
+if (!embedded) sessionStorage.setItem(ID_KEY, clientId);
+if (embedded) document.body.classList.add("embed");
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -175,8 +194,10 @@ let refreshing = false;
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
+  const asked = replica;
   try {
-    render(await api("GET", `/replicas/${replica}`));
+    const s = await api("GET", `/replicas/${asked}`);
+    if (asked === replica) render(s);  // si cambió de servidor mientras tanto, se descarta
     setStatus("");
   } catch (e) {
     setStatus("Sin respuesta del servidor: " + e.message, true);
@@ -185,10 +206,59 @@ async function refresh() {
   }
 }
 
-// ?replica=x fuerza una réplica (útil para pruebas). Si no, se reutiliza la que el
-// servidor asignó antes a este dispositivo, o se pide una nueva si ya no existe.
+// Cambiar de servidor. Las ediciones se envían por posición, calculada sobre el
+// texto del servidor actual: si alguna sigue en camino y se cambia antes, caería en
+// otro texto y en otro sitio. Por eso se bloquea la caja, se espera a que salgan
+// todas y solo entonces se pasa al servidor nuevo.
+let switching = false;
+async function switchTo(target) {
+  if (switching || target === replica) return;
+  switching = true;
+  area.readOnly = true;
+  try {
+    while (pending > 0) await queue;
+    replica = target;
+    if (!embedded) sessionStorage.setItem(KEY, replica);
+    showServer();
+    await refresh();
+    setStatus("Ahora escribes a través de " + replica + ".");
+  } finally {
+    area.readOnly = false;
+    switching = false;
+  }
+}
+
+async function chooseServer(target) {
+  try {
+    await api("POST", `/clients/${clientId}/move`, { replica: target });
+    await switchTo(target);
+  } catch (e) {
+    setStatus("No se pudo cambiar de servidor: " + e.message, true);
+    showServer();
+  }
+}
+
+async function loadServers() {
+  try {
+    const names = (await api("GET", "/replicas")).map((s) => s.name);
+    const current = [...serverSel.options].map((o) => o.value);
+    if (names.join() !== current.join()) {
+      serverSel.textContent = "";
+      for (const n of names) serverSel.append(new Option(n, n));
+    }
+    showServer();
+  } catch (e) { /* refresh() ya avisa */ }
+}
+
+function showServer() {
+  if (![...serverSel.options].some((o) => o.value === replica)) serverSel.append(new Option(replica, replica));
+  serverSel.value = replica;
+}
+
+// ?replica=x elige la réplica inicial. Si no, se reutiliza la que el servidor
+// asignó antes a esta pestaña, o se pide una nueva si ya no existe.
 async function pickReplica() {
-  const forced = new URLSearchParams(location.search).get("replica");
+  const forced = params.get("replica");
   if (forced) return forced;
   const saved = sessionStorage.getItem(KEY);
   if (saved) {
@@ -204,6 +274,12 @@ async function pickReplica() {
   return assigned;
 }
 
+function showUser() {
+  document.getElementById("hello").textContent = user;
+  document.getElementById("mine").href = "/history?user=" + encodeURIComponent(user);
+}
+
+let started = false;
 async function start() {
   try {
     replica = await pickReplica();
@@ -212,40 +288,59 @@ async function start() {
     setTimeout(start, 2000);
     return;
   }
+  started = true;
   document.getElementById("editor").hidden = false;
-  document.getElementById("hello").textContent = user;
-  document.getElementById("mine").href = "/history?user=" + encodeURIComponent(user);
-  document.getElementById("where").textContent = "conectado a " + replica;
+  showUser();
+  await loadServers();
   refresh();
   setInterval(refresh, 500);
   heartbeat();
   setInterval(heartbeat, 1000);
+  setInterval(loadServers, 3000);  // por si se crean servidores nuevos
 }
 
 // Latido: "sigo aquí, usando esta réplica". El servidor olvida a quien deja de
-// mandarlo, así el panel muestra solo los clientes vivos.
+// mandarlo, y en la respuesta dice qué réplica debe usar (otra, si lo movieron).
 async function heartbeat() {
+  const from = replica;
   try {
-    await api("POST", `/replicas/${replica}/heartbeat`, { client: clientId, user });
+    const { replica: target } = await api("POST", `/replicas/${from}/heartbeat`, { client: clientId, user });
+    if (target !== from && from === replica) {
+      setStatus("El panel te ha movido a " + target + ".");
+      await switchTo(target);
+    }
   } catch (e) {
     // Si falla, refresh() ya avisa de que no hay respuesta del servidor.
   }
 }
+
+serverSel.addEventListener("change", () => chooseServer(serverSel.value));
 
 document.getElementById("ask").addEventListener("submit", (e) => {
   e.preventDefault();
   const name = document.getElementById("user-name").value.trim();
   if (!name) return;
   user = name;
-  sessionStorage.setItem(USER_KEY, user);
-  localStorage.setItem(USER_KEY, user);
+  if (!embedded) {
+    sessionStorage.setItem(USER_KEY, user);
+    localStorage.setItem(USER_KEY, user);
+  }
   document.getElementById("ask").hidden = true;
-  start();
+  if (started) {
+    showUser();  // el nombre nuevo viaja en el próximo latido y en las próximas ediciones
+    document.getElementById("editor").hidden = false;
+  } else {
+    start();
+  }
 });
 
 document.getElementById("rename").addEventListener("click", () => {
-  sessionStorage.removeItem(USER_KEY);
-  location.reload();
+  const input = document.getElementById("user-name");
+  input.value = user;
+  document.getElementById("editor").hidden = true;
+  document.getElementById("ask").hidden = false;
+  input.focus();
+  input.select();
 });
 
 if (user) {
