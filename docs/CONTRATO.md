@@ -1,6 +1,6 @@
 # Contrato de comportamiento de Concur
 
-Versión 1.1 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
+Versión 1.2 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
 
 Este documento describe **lo que se puede observar desde fuera** del sistema. No dice cómo se ejecuta ni qué tecnología hay debajo: cualquier implementación que cumpla esto es válida. Las garantías G1 a G7 son lo que debe sobrevivir a un rediseño interno.
 
@@ -25,11 +25,12 @@ La forma concreta es HTTP con cuerpo JSON. Los errores devuelven `{"error": "...
 | Desconectar | `POST /replicas/<r>/offline` | `r` deja de enviar y recibir; sigue editando | estado de `r` |
 | Reconectar | `POST /replicas/<r>/online` | `r` se conecta y se pone al día con las demás conectadas | estado de `r` y `received` (nº de operaciones recibidas) |
 | Sincronizar | `POST /sync` | una ronda de intercambio entre réplicas conectadas | `{"ok": true}` |
+| Latido de cliente | `POST /replicas/<r>/heartbeat` con `{"client": id}` y, opcional, `"user"` | anota que ese cliente usa `r`; se olvida 3 s después del último latido | `{"ok": true}` |
 | Asignar réplica | `POST /assign` | elige la réplica por la que editará un cliente nuevo, por turnos entre todas | `{"replica": "<r>"}` |
 
 **`user`** es el nombre de quien edita, de hasta 40 caracteres. Solo es una etiqueta en el registro de la réplica: no cambia el resultado de la edición ni el identificador de la operación.
 
-**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) y `pending` (operaciones recibidas que esperan a aquello de lo que dependen).
+**Estado de una réplica:** `name`, `online`, `text` (su texto actual), `vector` (resumen de lo que conoce, por réplica de origen) `pending` (operaciones recibidas que esperan a aquello de lo que dependen) y `clients` (nombres de los clientes que han mandado un latido a esa réplica en los últimos 3 s; no forma parte del documento).
 
 **Errores:**
 
@@ -92,3 +93,4 @@ El contrato **no fija** cuál de los dos órdenes (`"yx"` o `"xy"`) sale en una 
 |---|---|---|
 | 1.0 | 2026-11-23 | Primera versión y congelación. |
 | 1.1 | 2026-11-29 | Nueva operación *Asignar réplica*, para que un cliente no tenga que elegir servidor; la demo se abre a la red local salvo con `--local`; campo opcional `user` en insertar y borrar; réplicas por defecto `nodo1` a `nodo3`. Las garantías G1 a G7 no cambian. |
+| 1.2 | 2026-11-29 | Nueva operación *Latido de cliente* y campo `clients` en el estado, para ver qué clientes usa cada réplica. Las garantías G1 a G7 no cambian. |

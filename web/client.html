@@ -85,11 +85,19 @@
 // Cliente de un solo documento: este dispositivo no guarda el documento, edita a
 // través de una réplica del servidor y consulta su estado cada 500 ms. La réplica
 // la asigna el servidor por turnos; aquí solo se recuerda cuál fue.
+//
+// Réplica, nombre e id se guardan por pestaña (sessionStorage): cada pestaña es un
+// cliente distinto, y recargar no cambia nada. localStorage solo recuerda el último
+// nombre usado, para proponerlo en una pestaña nueva.
 const KEY = "concur.replica";
-const USER_KEY = "concur.user";  // nombre que se muestra y viaja como etiqueta
+const USER_KEY = "concur.user";
+const ID_KEY = "concur.client";
 const area = document.getElementById("area");
 let replica = null;
-let user = localStorage.getItem(USER_KEY);
+let user = sessionStorage.getItem(USER_KEY);
+// crypto.randomUUID solo existe en https o localhost; en la red local se sirve por http.
+const clientId = sessionStorage.getItem(ID_KEY) || Math.random().toString(36).slice(2, 12);
+sessionStorage.setItem(ID_KEY, clientId);
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -150,7 +158,7 @@ area.addEventListener("input", () => {
 
 function render(s) {
   const badge = document.getElementById("badge");
-  badge.textContent = s.online ? "conectada" : "desconectada";
+  badge.textContent = s.online ? "servidor conectado" : "servidor aislado";
   badge.className = s.online ? "badge" : "badge off";
   if (pending === 0 && area.value !== s.text) {
     const { selectionStart: from, selectionEnd: to } = area;
@@ -181,7 +189,7 @@ async function refresh() {
 async function pickReplica() {
   const forced = new URLSearchParams(location.search).get("replica");
   if (forced) return forced;
-  const saved = localStorage.getItem(KEY);
+  const saved = sessionStorage.getItem(KEY);
   if (saved) {
     try {
       await api("GET", `/replicas/${saved}`);
@@ -191,7 +199,7 @@ async function pickReplica() {
     }
   }
   const { replica: assigned } = await api("POST", "/assign");
-  localStorage.setItem(KEY, assigned);
+  sessionStorage.setItem(KEY, assigned);
   return assigned;
 }
 
@@ -208,6 +216,18 @@ async function start() {
   document.getElementById("where").textContent = "conectado a " + replica;
   refresh();
   setInterval(refresh, 500);
+  heartbeat();
+  setInterval(heartbeat, 1000);
+}
+
+// Latido: "sigo aquí, usando esta réplica". El servidor olvida a quien deja de
+// mandarlo, así el panel muestra solo los clientes vivos.
+async function heartbeat() {
+  try {
+    await api("POST", `/replicas/${replica}/heartbeat`, { client: clientId, user });
+  } catch (e) {
+    // Si falla, refresh() ya avisa de que no hay respuesta del servidor.
+  }
 }
 
 document.getElementById("ask").addEventListener("submit", (e) => {
@@ -215,13 +235,14 @@ document.getElementById("ask").addEventListener("submit", (e) => {
   const name = document.getElementById("user-name").value.trim();
   if (!name) return;
   user = name;
+  sessionStorage.setItem(USER_KEY, user);
   localStorage.setItem(USER_KEY, user);
   document.getElementById("ask").hidden = true;
   start();
 });
 
 document.getElementById("rename").addEventListener("click", () => {
-  localStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(USER_KEY);
   location.reload();
 });
 
@@ -229,7 +250,9 @@ if (user) {
   start();
 } else {
   document.getElementById("ask").hidden = false;
-  document.getElementById("user-name").focus();
+  const input = document.getElementById("user-name");
+  input.value = localStorage.getItem(USER_KEY) || "";
+  input.focus();
 }
 </script>
 </body>

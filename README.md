@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 61 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 63 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -59,15 +59,24 @@ python scripts/serve.py
 ```
 
 Levanta tres réplicas (`nodo1`, `nodo2` y `nodo3`), cada una en su proceso, y la API HTTP en el
-puerto 8000. Abre `http://localhost:8000` en el navegador (en WSL2, el navegador de
-Windows también llega a `localhost:8000`). Para parar, `Ctrl+C`.
+puerto 8000. Para parar, `Ctrl+C`.
 
-Qué probar en la página:
+Hay dos páginas, porque hay dos papeles distintos:
 
-1. Escribe en una réplica: el texto aparece en las demás en uno o dos segundos.
-2. Pulsa **Desconectar** en una réplica y escribe en ella y en otra. Los textos divergen.
-3. Pulsa **Reconectar**: la réplica recibe lo que le faltaba, envía lo suyo y las tres
-   vuelven a coincidir.
+- **Panel de servidores** (`http://localhost:8000`): una tarjeta por réplica, con su copia del
+  documento (solo lectura), los clientes que la usan y un botón para aislarla de la red. Sirve
+  para observar el sistema; aquí no se escribe.
+- **Cliente** (`/client`): un editor. Cada pestaña o dispositivo es un cliente distinto, pide su
+  nombre y el sistema le asigna una réplica por turnos. El botón **Abrir un cliente** del panel
+  abre uno en una pestaña nueva.
+
+Qué probar:
+
+1. Abre tres clientes (les tocan `nodo1`, `nodo2` y `nodo3`) y escribe en uno: el texto aparece en
+   los demás y en las tres tarjetas del panel en uno o dos segundos.
+2. En el panel, pulsa **Aislar de la red** en `nodo1` y escribe en su cliente y en otro. Los textos
+   divergen: los clientes de `nodo1` solo se ven entre ellos (es una partición de red).
+3. Pulsa **Reconectar**: `nodo1` recibe lo que le faltaba, envía lo suyo y todo vuelve a coincidir.
 
 La API también se puede usar con `curl`:
 
