@@ -115,6 +115,14 @@ def test_a_client_that_stops_sending_heartbeats_disappears(ray_cluster):
         service.close()
 
 
+def test_assign_prefers_servers_in_the_network(api):
+    api("POST", "/replicas/a/offline")
+    assert {api("POST", "/assign")[1]["replica"] for _ in range(3)} == {"b"}  # a está aislada
+    api("POST", "/replicas/b/offline")
+    # Sin ninguna en red, se reparte entre las vivas aunque estén aisladas.
+    assert {api("POST", "/assign")[1]["replica"] for _ in range(4)} == {"a", "b"}
+
+
 def test_errors_are_reported_with_the_right_status(api):
     assert api("GET", "/replicas/zzz")[0] == 404
     assert api("GET", "/nada")[0] == 404

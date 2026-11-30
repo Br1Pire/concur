@@ -120,15 +120,27 @@ class Service:
             raise Unavailable(name) from None
 
     def assign(self) -> str:
-        """Reparte los clientes entre las réplicas vivas por turnos (round-robin), para que
-        el cliente no tenga que elegir servidor."""
+        """Reparte los clientes entre las réplicas por turnos (round-robin), para que el
+        cliente no tenga que elegir servidor.
+
+        Prefiere las réplicas en red: un cliente nuevo en una aislada no colaboraría con
+        nadie. Solo si no hay ninguna en red, usa una viva aunque esté aislada.
+        """
+        alive = [n for n in self.names() if n not in self._down]
+        online = [n for n in alive if self._is_online(n)]  # fuera del cerrojo: son llamadas remotas
+        names = online or alive
+        if not names:
+            raise Unavailable("ninguna réplica")
         with self._assign_lock:
-            names = [n for n in self.names() if n not in self._down]
-            if not names:
-                raise Unavailable("ninguna réplica")
             name = names[self._next_client % len(names)]
             self._next_client += 1
         return name
+
+    def _is_online(self, name) -> bool:
+        try:
+            return self._call(name, self.replicas[name].is_online.remote())
+        except Unavailable:
+            return False
 
     def heartbeat(self, name, client: str, user: str | None) -> str:
         """Un cliente avisa de que sigue editando a través de la réplica `name`.
