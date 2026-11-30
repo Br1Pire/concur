@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concur · Historia</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1c2430; --muted: #5d6877;
+    --line: #d7dce3; --accent: #2457d6; --ok: #1b7f4b; --off: #b4540a;
+    --ok-bg: #e3f4ea; --off-bg: #fdeede;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --card: #1b212b; --text: #e7ebf1; --muted: #98a3b3;
+      --line: #313a48; --accent: #7aa2ff; --ok: #5fd39a; --off: #f0a35e;
+      --ok-bg: #173225; --off-bg: #3a2713;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 40px; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+  .tagline { margin: 2px 0 0; color: var(--muted); }
+  a { color: var(--accent); }
+  .bar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
+  label { color: var(--muted); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  select {
+    font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text);
+  }
+  #status { color: var(--muted); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--bg); }
+  td.mono, .mono { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 13px; }
+  td.time { white-space: nowrap; color: var(--muted); }
+  .node { display: inline-block; padding: 0 8px; border-radius: 999px; font-weight: 600; font-size: 13px; color: #fff; }
+  .warn { color: var(--off); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  details pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .empty { padding: 20px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Concur · Historia</h1>
+  <p class="tagline">Los registros de los servidores, en orden de tiempo. Cada servidor escribe su propio log; aquí se leen juntos. <a href="/">Volver al panel</a></p>
+
+  <div class="bar">
+    <label>Servidor <select id="replica"><option value="">todos</option></select></label>
+    <label>Cliente <select id="user"><option value="">todos</option></select></label>
+    <label><input type="checkbox" id="live" checked> actualizar solo</label>
+    <span id="status" role="status"></span>
+  </div>
+
+  <table>
+    <thead><tr><th>Hora</th><th>Servidor</th><th>Qué pasó</th><th>Texto después</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden>Todavía no hay registros con este filtro.</div>
+</div>
+
+<script>
+"use strict";
+
+const params = new URLSearchParams(location.search);
+const replicaSel = document.getElementById("replica");
+const userSel = document.getElementById("user");
+const users = new Set();
+const colors = ["#2457d6", "#1b7f4b", "#b4540a", "#8a3fd1", "#c0306a", "#0f7c8c", "#6b7a1f"];
+const colorOf = {};
+
+async function getJSON(path) {
+  const res = await fetch(path);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.status);
+  return data;
+}
+
+function nodeChip(name) {
+  if (!(name in colorOf)) colorOf[name] = colors[Object.keys(colorOf).length % colors.length];
+  const span = document.createElement("span");
+  span.className = "node";
+  span.style.background = colorOf[name];
+  span.textContent = name;
+  return span;
+}
+
+function hour(ts) {
+  const d = new Date(ts * 1000);
+  return d.toLocaleTimeString("es", { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0");
+}
+
+// "1@nodo2-aafc5aab" -> "nodo2": quién creó la operación.
+function origin(op) {
+  return op ? op.split("@")[1].replace(/-[0-9a-f]+$/, "") : "?";
+}
+
+const STATUS = {
+  applied: "aplicada",
+  duplicate: "repetida: ya la tenía, se ignora",
+  pending: "en espera: aún falta aquello de lo que depende",
+};
+
+// Traduce un registro a una frase. Los campos son los que escribe concur/replica.py.
+function describe(r) {
+  const who = r.user || "un cliente";
+  const what = r.kind === "insert" ? `«${r.char}»` : `la letra ${r.target}`;
+  switch (r.event) {
+    case "start": return `arranca (proceso ${r.pid}, identidad de autor ${r.id})`;
+    case "local": return r.kind === "insert"
+      ? `${who} inserta «${r.char}» · op ${r.op}`
+      : `${who} borra ${r.target} · op ${r.op}`;
+    case "remote": {
+      const verb = r.kind === "insert" ? `recibe la inserción de ${what}` : `recibe el borrado de ${r.target}`;
+      return `${verb} hecha en ${origin(r.op)} → ${STATUS[r.status] || r.status}`;
+    }
+    case "offline": return "se aísla de la red (deja de enviar y recibir)";
+    case "online": return "se reconecta";
+    case "dropped": return `descarta ${r.count} operaciones que le llegaron aislado (las pedirá al reconectar)`;
+    default: return r.event;
+  }
+}
+
+function render(records) {
+  const rows = document.getElementById("rows");
+  rows.textContent = "";
+  for (const r of records) {
+    if (r.user) users.add(r.user);
+    const tr = document.createElement("tr");
+    const time = document.createElement("td");
+    time.className = "time mono";
+    time.textContent = hour(r.ts);
+    const node = document.createElement("td");
+    node.append(nodeChip(r.replica));
+    const what = document.createElement("td");
+    const sentence = document.createElement("div");
+    sentence.textContent = describe(r);
+    if (r.status === "duplicate" || r.status === "pending" || r.event === "dropped") sentence.className = "warn";
+    const raw = document.createElement("details");
+    raw.innerHTML = "<summary>registro original</summary><pre class=\"mono\"></pre>";
+    raw.querySelector("pre").textContent = JSON.stringify(r, null, 1);
+    // Abrir un registro pausa la actualización, para que no se cierre al redibujar.
+    raw.addEventListener("toggle", () => { if (raw.open) document.getElementById("live").checked = false; });
+    what.append(sentence, raw);
+    const text = document.createElement("td");
+    text.className = "mono";
+    text.textContent = r.text === undefined ? "" : (r.text.length > 60 ? "…" + r.text.slice(-60) : r.text);
+    tr.append(time, node, what, text);
+    rows.append(tr);
+  }
+  document.getElementById("empty").hidden = records.length > 0;
+  for (const u of users) {
+    if (![...userSel.options].some((o) => o.value === u)) userSel.append(new Option(u, u));
+  }
+}
+
+let loading = false;
+async function load() {
+  if (loading) return;
+  loading = true;
+  const q = new URLSearchParams();
+  if (replicaSel.value) q.set("replica", replicaSel.value);
+  if (userSel.value) q.set("user", userSel.value);
+  try {
+    const records = await getJSON("/logs?" + q.toString());
+    render(records.reverse()); // lo más reciente arriba
+    document.getElementById("status").textContent = `${records.length} registros`;
+  } catch (e) {
+    document.getElementById("status").textContent = "Sin respuesta del servidor: " + e.message;
+  } finally {
+    loading = false;
+  }
+}
+
+async function init() {
+  try {
+    for (const s of await getJSON("/replicas")) replicaSel.append(new Option(s.name, s.name));
+  } catch (e) { /* load() avisará */ }
+  if (params.get("replica")) replicaSel.value = params.get("replica");
+  if (params.get("user")) {
+    users.add(params.get("user"));
+    userSel.append(new Option(params.get("user"), params.get("user")));
+    userSel.value = params.get("user");
+  }
+  replicaSel.addEventListener("change", load);
+  userSel.addEventListener("change", load);
+  await load();
+  setInterval(() => { if (document.getElementById("live").checked) load(); }, 1000);
+}
+
+init();
+</script>
+</body>
+</html>

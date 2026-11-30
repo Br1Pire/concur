@@ -44,8 +44,9 @@ Cada réplica es un proceso independiente con su propia copia del documento. **L
 |---|---|---|---|
 | Panel de servidores | `web/index.html` | Muestra cada réplica (texto en solo lectura, vector, clientes) y permite aislarla de la red; consulta el estado cada 500 ms. No edita | ninguno (todo está en el servidor) |
 | Página de cliente | `web/client.html` | El editor. Pide el nombre de quien escribe y una réplica al servidor (`POST /assign`, por turnos), traduce lo que se escribe en `insert` y `delete` y manda un latido cada segundo | en la pestaña, solo el nombre, un id de cliente y la réplica asignada |
+| Historia | `web/history.html` | Lee `GET /logs` y muestra los registros de todas las réplicas en orden de tiempo, con filtros por servidor y cliente | ninguno |
 | API HTTP | `concur/http_api.py` | Traduce peticiones HTTP a llamadas de `Service`; sirve la página | ninguno |
-| `Service` | `concur/service.py` | Crea el registro y las réplicas, ofrece las operaciones del contrato, reparte clientes por turnos | referencias a las réplicas; clientes vistos en los últimos 3 s (se olvidan solos si dejan de mandar latidos) |
+| `Service` | `concur/service.py` | Crea el registro y las réplicas, ofrece las operaciones del contrato, reparte clientes por turnos, lee los logs de las réplicas para la historia | referencias a las réplicas; clientes vistos en los últimos 3 s (se olvidan solos si dejan de mandar latidos) |
 | Réplica | `concur/replica.py` | Una copia del documento: edición local, aplicar operaciones de otras, vector, modo desconectado, log de eventos. Tiene un nombre estable (`b`) y una identidad de autor nueva en cada arranque (`b-598c7385`) | `Sequence` y `OpLog` en memoria; log JSON en disco (no se usa para recuperar) |
 | Núcleo | `concur/sequence.py`, `concur/oplog.py`, `concur/ops.py` | La lógica de convergencia: ids, desempate, borrado con marca, buffer causal, vector de versiones | lo que contiene cada réplica |
 | Registro | `concur/registry.py` | Directorio nombre → referencia a la réplica | un diccionario en memoria |

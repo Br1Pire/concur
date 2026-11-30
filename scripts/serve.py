@@ -1,7 +1,7 @@
 """Levanta las réplicas y la API HTTP en el puerto 8000.
 
 Uso, desde la raíz del repositorio:  python scripts/serve.py [--port 8000] [--replicas nodo1 nodo2 nodo3] [--local] [--ip IP]
-Se detiene con Ctrl+C. Los logs de las réplicas quedan en out/logs/serve/.
+Se detiene con Ctrl+C. Los logs de cada arranque quedan en out/logs/serve/<fecha_hora>/.
 
 Por defecto queda abierto a la red local: imprime la dirección para otros
 dispositivos y un QR para el móvil. La API no tiene autenticación, así que con
@@ -9,6 +9,7 @@ dispositivos y un QR para el móvil. La API no tiene autenticación, así que co
 """
 import argparse
 import io
+import time
 import os
 import socket
 import subprocess
@@ -63,19 +64,26 @@ def qr_text(url):
     return out.getvalue()
 
 
-def banner(names, port, local, ip=None):
+def row(label, value):
+    return f"  {label + ':':<34} {value}"
+
+
+def banner(names, port, local, ip=None, log_dir=None):
     lines = [
         f"Concur: réplicas {', '.join(names)}",
         "",
-        f"  Panel de pruebas (todas las réplicas):  http://localhost:{port}",
+        row("Panel de servidores", f"http://localhost:{port}"),
+        row("Historia (logs de todos)", f"http://localhost:{port}/history"),
     ]
+    if log_dir:
+        lines.append(row("Logs de esta sesión", os.path.relpath(log_dir, ROOT) + "/"))
     if local:
         lines.append("  Solo esta máquina (--local).")
     else:
         ip = ip or lan_ip()
         if ip:
             url = f"http://{ip}:{port}/client"
-            lines += [f"  Cliente para otros dispositivos:        {url}", "", qr_text(url)]
+            lines += [row("Cliente para otros dispositivos", url), "", qr_text(url)]
         else:
             lines.append(f"  No se encontró la IP de la red; usa --ip <IP> o entra en http://<IP>:{port}/client")
         lines.append("  Sin autenticación: cualquiera en esta red puede leer y editar. --local lo cierra.")
@@ -93,9 +101,11 @@ def main():
     args = parser.parse_args()
 
     ray.init(num_cpus=4, logging_level="ERROR")
-    service = Service(args.replicas, os.path.join(ROOT, "out", "logs", "serve"), args.sync_interval)
+    # Una carpeta por arranque: así la historia de una sesión no se mezcla con la anterior.
+    log_dir = os.path.join(ROOT, "out", "logs", "serve", time.strftime("%Y-%m-%d_%H%M%S"))
+    service = Service(args.replicas, log_dir, args.sync_interval)
     server = make_server(service, args.port, "127.0.0.1" if args.local else "0.0.0.0")
-    print(banner(args.replicas, args.port, args.local, args.ip), flush=True)
+    print(banner(args.replicas, args.port, args.local, args.ip, log_dir), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

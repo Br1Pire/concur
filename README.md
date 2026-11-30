@@ -48,7 +48,7 @@ entorno activado.
 python -m pytest -q
 ```
 
-Son 63 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
+Son 66 tests y tardan menos de un minuto, porque varios arrancan Ray de verdad. Los de
 `tests/test_sequence.py`, `test_convergence.py`, `test_oplog.py` y `test_ops.py` son
 puros (sin Ray). `tests/test_contract.py` comprueba el contrato solo a través de la API.
 
@@ -88,6 +88,19 @@ curl -X POST localhost:8000/replicas/nodo3/online
 ```
 
 Todas las operaciones y sus errores están en [docs/CONTRATO.md](docs/CONTRATO.md).
+
+## Ver lo que pasa: logs e historia
+
+Cada réplica escribe su propio log (una línea JSON por evento) en una carpeta por arranque,
+`out/logs/serve/<fecha_hora>/`, que `serve.py` imprime al arrancar. Para leerlos sin abrir archivos:
+
+- **Historia** (`http://localhost:8000/history`, o el enlace del panel): los logs de todos los
+  servidores mezclados por tiempo y traducidos a frases ("nodo1 recibe la inserción de «h» hecha en
+  nodo2 → aplicada"). Se filtra por servidor y por cliente; cada fila guarda el registro original.
+- **Ver log**, en cada tarjeta del panel: la historia de ese servidor.
+- **Mis ediciones**, en cada cliente: lo que escribió ese cliente y su llegada a los demás servidores.
+- **Por la API:** `curl "localhost:8000/logs?replica=nodo1&user=Ana&limit=100"` (todos los filtros son opcionales).
+- **En la terminal:** `tail -f out/logs/serve/<fecha_hora>/nodo1.jsonl`.
 
 ## Probar desde otros dispositivos de la red local
 

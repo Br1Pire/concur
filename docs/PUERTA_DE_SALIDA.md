@@ -10,7 +10,7 @@ La dificultad está en que dos personas editen a la vez el mismo sitio, o sin ve
 
 ## 2. ¿Qué comportamiento externo debe sobrevivir al rediseño?
 
-El de [CONTRATO.md](CONTRATO.md), versión 1.2, que no menciona Ray:
+El de [CONTRATO.md](CONTRATO.md), versión 1.3, que no menciona Ray:
 
 - **Operaciones:** listar y leer réplicas, insertar, borrar, desconectar, reconectar, sincronizar, asignar réplica a un cliente, latido de cliente.
 - **Garantías:** G1 lectura de la propia escritura; G2 escritura local siempre disponible; G3 convergencia; G4 sin pérdida ni duplicación; G5 idempotencia; G6 dependencia directa; G7 reconciliación al reconectar.

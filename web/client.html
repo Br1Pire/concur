@@ -48,6 +48,7 @@
     border: 1px solid var(--accent); background: var(--accent); color: #fff;
   }
   .link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 13px; }
+  a { color: var(--accent); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -73,7 +74,7 @@
       <span class="badge" id="badge"></span>
     </div>
     <textarea id="area" spellcheck="false" placeholder="Escribe aquí…"></textarea>
-    <div class="where"><span id="where"></span> · <button type="button" class="link" id="rename">cambiar nombre</button></div>
+    <div class="where"><span id="where"></span> · <button type="button" class="link" id="rename">cambiar nombre</button> · <a id="mine" target="_blank">mis ediciones</a></div>
   </section>
 
   <span id="status" role="status"></span>
@@ -213,6 +214,7 @@ async function start() {
   }
   document.getElementById("editor").hidden = false;
   document.getElementById("hello").textContent = user;
+  document.getElementById("mine").href = "/history?user=" + encodeURIComponent(user);
   document.getElementById("where").textContent = "conectado a " + replica;
   refresh();
   setInterval(refresh, 500);
