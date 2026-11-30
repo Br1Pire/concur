@@ -588,7 +588,7 @@ async function setupConnect() {
   try {
     const info = await api("GET", "/connect");
     if (!info.url) return;  // arrancado con --local: no hay dirección que anunciar
-    $("qr").innerHTML = info.qr;  // SVG generado por el propio servidor
+    $("qr").innerHTML = info.qr;  // SVG que dibuja el propio servidor
     $("connect-url").textContent = info.url;
     $("connect-btn").hidden = false;
     $("empty-connect").hidden = false;
