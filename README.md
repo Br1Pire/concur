@@ -142,8 +142,12 @@ réplica junto a cada edición: es solo una etiqueta, no forma parte de la opera
 
 Conviene tener en cuenta:
 
-- **No hay autenticación:** cualquiera en esa red puede leer y editar. En una red que no sea de
-  confianza, `python scripts/serve.py --local` solo acepta conexiones de la propia máquina.
+- **No hay autenticación.** Solo entra quien conoce la dirección, el puerto y las rutas, pero quien
+  las conoce puede hacer todo lo que permite la API: leer el documento y los logs, editar, y usar el
+  panel para aislar, matar o crear servidores. El nombre que pide el cliente es solo una etiqueta:
+  cualquiera puede escribir el de otra persona. El modelo de confianza de esta versión es "confiamos
+  en la red donde se ejecuta"; úsalo en una red de confianza. Si la red no lo es,
+  `python scripts/serve.py --local` solo acepta conexiones de la propia máquina (sin QR ni móviles).
 - **El dispositivo no guarda el documento:** si pierde la conexión con el servidor, no puede editar.
   El modo desconectado de esta versión es el de la réplica del servidor (*Aislar*, en el panel).
 - **Escribir a la vez en el mismo sitio:** el cliente envía cada letra por posición. Si justo antes

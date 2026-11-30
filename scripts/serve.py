@@ -86,7 +86,6 @@ def banner(names, port, local, client_url=None, log_dir=None):
             lines += [row("Cliente para otros dispositivos", client_url), "", qr_text(client_url)]
         else:
             lines.append(f"  No se encontró la IP de la red; usa --ip <IP> o entra en http://<IP>:{port}/client")
-        lines.append("  Sin autenticación: cualquiera en esta red puede leer y editar. --local lo cierra.")
     lines.append("  Ctrl+C para parar.")
     return "\n".join(lines)
 
