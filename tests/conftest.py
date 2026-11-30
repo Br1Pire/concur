@@ -31,13 +31,10 @@ def call(base, method, path, body=None):
         return e.code, json.load(e)
 
 
-@pytest.fixture
-def api(ray_cluster):
-    """Servidor HTTP con dos réplicas (a y b) vacías. Devuelve request(método, ruta, cuerpo)."""
+def serve(service):
+    """Arranca la API sobre `service` en un puerto libre y devuelve el servidor y su `request`."""
     from concur.http_api import make_server
-    from concur.service import Service
 
-    service = Service(["a", "b"])  # sin sincronización de fondo: los tests la piden
     server = make_server(service, port=0)  # puerto libre
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -46,7 +43,32 @@ def api(ray_cluster):
         return call(base, method, path, body)
 
     request.base = base
-    yield request
+    return server, request
+
+
+def stop(server, service):
     server.shutdown()
     server.server_close()
     service.close()
+
+
+@pytest.fixture
+def api(ray_cluster):
+    """Servidor HTTP con dos réplicas (a y b) vacías. Devuelve request(método, ruta, cuerpo)."""
+    from concur.service import Service
+
+    service = Service(["a", "b"])  # sin sincronización de fondo: los tests la piden
+    server, request = serve(service)
+    yield request
+    stop(server, service)
+
+
+@pytest.fixture
+def api_with_logs(ray_cluster, tmp_path):
+    """Como `api`, pero las réplicas escriben su log en una carpeta temporal."""
+    from concur.service import Service
+
+    service = Service(["a", "b"], log_dir=str(tmp_path))
+    server, request = serve(service)
+    yield request
+    stop(server, service)

@@ -4,6 +4,7 @@ Es la única capa que habla con Ray para atender a la API. Lo que ofrece (estado
 insertar, borrar, desconectar, reconectar, sincronizar) no menciona actores.
 """
 
+import json
 import os
 import random
 import threading
@@ -27,6 +28,7 @@ CLIENT_TTL = 3.0  # segundos que se recuerda a un cliente desde su último latid
 class Service:
     def __init__(self, names, log_dir=None, sync_interval=None, client_ttl=CLIENT_TTL):
         self.registry = Registry.remote()
+        self.log_dir = log_dir
         self.replicas = {}
         for name in names:
             log_path = os.path.join(log_dir, f"{name}.jsonl") if log_dir else None
@@ -87,6 +89,35 @@ class Service:
             for client in [c for c, (_, _, seen) in self._clients.items() if now - seen > self._client_ttl]:
                 del self._clients[client]
             return sorted(user or "anónimo" for replica, user, _ in self._clients.values() if replica == name)
+
+    def logs(self, name=None, user=None, limit=500) -> list[dict]:
+        """Registros de una réplica, o de todas mezclados por tiempo: la historia del sistema.
+
+        Con `user`, las ediciones de ese cliente y también su llegada a las demás réplicas
+        (el nombre solo está en el registro local; la operación se sigue por su id).
+        """
+        if name is not None:
+            self._get(name)
+        if not self.log_dir:
+            return []
+        records = []
+        for n in self.names():
+            path = os.path.join(self.log_dir, f"{n}.jsonl")
+            if not os.path.exists(path):
+                continue
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        records.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass  # la última línea puede estar a medio escribir
+        if user is not None:
+            ops = {r["op"] for r in records if r.get("event") == "local" and r.get("user") == user}
+            records = [r for r in records if r.get("op") in ops]
+        if name is not None:
+            records = [r for r in records if r.get("replica") == name]
+        records.sort(key=lambda r: r["ts"])
+        return records[-limit:]
 
     def state(self, name) -> dict:
         return {**ray.get(self._get(name).state.remote()), "clients": self.clients_of(name)}

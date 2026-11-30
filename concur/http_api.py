@@ -11,16 +11,19 @@
     POST /sync                          fuerza una ronda de sincronización
     POST /assign                        asigna una réplica a un cliente nuevo, por turnos
     POST /replicas/<nombre>/heartbeat   {"client": "k3x9", "user": "Ana"}: el cliente sigue ahí
+    GET  /logs?replica=&user=&limit=    registros (JSON); sin replica, todos mezclados por tiempo
+    GET  /history                       página que muestra esos registros (web/history.html)
 """
 
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 from concur.service import NotFound, Service
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
-PAGES = {"": "index.html", "client": "client.html"}  # ruta -> archivo de web/
+PAGES = {"": "index.html", "client": "client.html", "history": "history.html"}  # ruta -> archivo de web/
 
 
 def field(body: dict, key: str):
@@ -43,8 +46,12 @@ def user_label(body: dict):
     return user.strip() or None
 
 
-def dispatch(service: Service, method: str, parts: list[str], body: dict):
+def dispatch(service: Service, method: str, parts: list[str], body: dict, query: dict | None = None):
     """Devuelve (código HTTP, datos). Lanza NotFound o ValueError."""
+    query = query or {}
+    if parts == ["logs"] and method == "GET":
+        limit = min(max(int(query.get("limit", 500)), 1), 5000)
+        return 200, service.logs(query.get("replica"), query.get("user"), limit)
     if parts == ["replicas"] and method == "GET":
         return 200, [service.state(n) for n in service.names()]
     if parts == ["assign"] and method == "POST":
@@ -87,7 +94,9 @@ def make_handler(service: Service):
             self._handle("POST")
 
         def _handle(self, method):
-            parts = [p for p in self.path.split("?")[0].split("/") if p]
+            path, _, qs = self.path.partition("?")
+            parts = [p for p in path.split("/") if p]
+            query = {k: v[0] for k, v in parse_qs(qs).items()}
             route = "/".join(parts)
             if method == "GET" and route in PAGES:
                 with open(os.path.join(WEB, PAGES[route]), "rb") as f:
@@ -100,7 +109,7 @@ def make_handler(service: Service):
                     body = json.loads(self.rfile.read(length))
                     if not isinstance(body, dict):
                         raise ValueError("el cuerpo debe ser un objeto JSON")
-                status, data = dispatch(service, method, parts, body)
+                status, data = dispatch(service, method, parts, body, query)
             except NotFound as e:
                 status, data = 404, {"error": f"no existe: {e}"}
             except (ValueError, TypeError, IndexError) as e:

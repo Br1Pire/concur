@@ -133,3 +133,36 @@ def test_serves_the_client_page(api):
         assert resp.headers["Content-Type"].startswith("text/html")
         page = resp.read().decode("utf-8")
     assert "Concur" in page and "/replicas/" in page
+
+
+def test_logs_of_one_replica_and_the_merged_history(api_with_logs):
+    api = api_with_logs
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "h", "user": "Ana"})
+    api("POST", "/sync")
+    status, of_a = api("GET", "/logs?replica=a")
+    assert status == 200
+    assert {r["replica"] for r in of_a} == {"a"}
+    assert [r["event"] for r in of_a][:2] == ["start", "local"]
+    history = api("GET", "/logs")[1]
+    assert {r["replica"] for r in history} == {"a", "b"}
+    assert [r["ts"] for r in history] == sorted(r["ts"] for r in history)
+    op = next(r["op"] for r in of_a if r["event"] == "local")
+    assert any(r["replica"] == "b" and r["event"] == "remote" and r["op"] == op for r in history)
+
+
+def test_logs_filtered_by_user_follow_each_edit_to_the_other_replicas(api_with_logs):
+    api = api_with_logs
+    api("POST", "/replicas/a/insert", {"index": 0, "char": "x", "user": "Ana"})
+    api("POST", "/replicas/b/insert", {"index": 0, "char": "y", "user": "Luis"})
+    api("POST", "/sync")
+    of_ana = api("GET", "/logs?user=Ana")[1]
+    assert [(r["replica"], r["event"]) for r in of_ana] == [("a", "local"), ("b", "remote")]
+    assert api("GET", "/logs?replica=b&user=Ana")[1][0]["event"] == "remote"
+
+
+def test_logs_errors_and_history_page(api_with_logs):
+    api = api_with_logs
+    assert api("GET", "/logs?replica=zzz")[0] == 404
+    assert api("GET", "/logs?limit=muchos")[0] == 400
+    with urllib.request.urlopen(api.base + "/history") as resp:
+        assert resp.status == 200 and "/logs" in resp.read().decode("utf-8")
