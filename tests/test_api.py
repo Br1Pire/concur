@@ -70,6 +70,32 @@ def test_user_label_goes_to_the_log_but_not_into_the_operation(ray_cluster, tmp_
     assert local[0]["op"].endswith("@" + local[0]["id"])  # el id sigue siendo de la réplica
 
 
+def test_heartbeat_lists_each_client_on_its_own_replica(api):
+    api("POST", "/replicas/a/heartbeat", {"client": "k1", "user": "Ana"})
+    api("POST", "/replicas/a/heartbeat", {"client": "k2"})
+    api("POST", "/replicas/b/heartbeat", {"client": "k3", "user": "Luis"})
+    assert api("GET", "/replicas/a")[1]["clients"] == ["Ana", "anónimo"]
+    assert api("GET", "/replicas/b")[1]["clients"] == ["Luis"]
+    assert api("POST", "/replicas/zzz/heartbeat", {"client": "k1"})[0] == 404
+    assert api("POST", "/replicas/a/heartbeat", {})[0] == 400  # falta client
+    assert api("POST", "/replicas/a/heartbeat", {"client": ""})[0] == 400
+
+
+def test_a_client_that_stops_sending_heartbeats_disappears(ray_cluster):
+    import time
+
+    from concur.service import Service
+
+    service = Service(["a"], client_ttl=0.2)
+    try:
+        service.heartbeat("a", "k1", "Ana")
+        assert service.clients_of("a") == ["Ana"]
+        time.sleep(0.3)
+        assert service.clients_of("a") == []
+    finally:
+        service.close()
+
+
 def test_errors_are_reported_with_the_right_status(api):
     assert api("GET", "/replicas/zzz")[0] == 404
     assert api("GET", "/nada")[0] == 404

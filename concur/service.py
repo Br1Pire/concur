@@ -7,6 +7,7 @@ insertar, borrar, desconectar, reconectar, sincronizar) no menciona actores.
 import os
 import random
 import threading
+import time
 
 import ray
 from ray.exceptions import RayTaskError
@@ -20,8 +21,11 @@ class NotFound(Exception):
     """La réplica pedida no existe."""
 
 
+CLIENT_TTL = 3.0  # segundos que se recuerda a un cliente desde su último latido
+
+
 class Service:
-    def __init__(self, names, log_dir=None, sync_interval=None):
+    def __init__(self, names, log_dir=None, sync_interval=None, client_ttl=CLIENT_TTL):
         self.registry = Registry.remote()
         self.replicas = {}
         for name in names:
@@ -32,6 +36,11 @@ class Service:
         self._rng = random.Random()
         self._next_client = 0  # turno del próximo cliente (round-robin)
         self._assign_lock = threading.Lock()  # la API atiende peticiones en paralelo
+        # Clientes vistos: id -> (réplica, nombre, instante del último latido). Es estado
+        # con caducidad: si un cliente deja de mandar latidos, desaparece solo.
+        self._clients = {}
+        self._client_ttl = client_ttl
+        self._clients_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
         if sync_interval:  # sincronización de fondo; sin intervalo, solo bajo petición
@@ -65,8 +74,22 @@ class Service:
             self._next_client += 1
         return name
 
+    def heartbeat(self, name, client: str, user: str | None) -> None:
+        """Un cliente avisa de que sigue editando a través de la réplica `name`."""
+        self._get(name)
+        with self._clients_lock:
+            self._clients[client] = (name, user, time.monotonic())
+
+    def clients_of(self, name) -> list[str]:
+        """Nombres de los clientes que usan esta réplica, según latidos recientes."""
+        now = time.monotonic()
+        with self._clients_lock:
+            for client in [c for c, (_, _, seen) in self._clients.items() if now - seen > self._client_ttl]:
+                del self._clients[client]
+            return sorted(user or "anónimo" for replica, user, _ in self._clients.values() if replica == name)
+
     def state(self, name) -> dict:
-        return ray.get(self._get(name).state.remote())
+        return {**ray.get(self._get(name).state.remote()), "clients": self.clients_of(name)}
 
     def _wait(self, ref):
         """Espera el resultado. Si la réplica rechazó la petición (posición fuera de rango,

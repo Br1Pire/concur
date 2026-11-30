@@ -10,6 +10,7 @@
     POST /replicas/<nombre>/online      reconecta y la pone al día
     POST /sync                          fuerza una ronda de sincronización
     POST /assign                        asigna una réplica a un cliente nuevo, por turnos
+    POST /replicas/<nombre>/heartbeat   {"client": "k3x9", "user": "Ana"}: el cliente sigue ahí
 """
 
 import json
@@ -29,6 +30,7 @@ def field(body: dict, key: str):
 
 
 MAX_USER = 40
+MAX_CLIENT_ID = 64
 
 
 def user_label(body: dict):
@@ -67,6 +69,12 @@ def dispatch(service: Service, method: str, parts: list[str], body: dict):
                 return 200, service.go_offline(name)
             if action == "online":
                 return 200, service.go_online(name)
+            if action == "heartbeat":
+                client = field(body, "client")
+                if not isinstance(client, str) or not 0 < len(client) <= MAX_CLIENT_ID:
+                    raise ValueError(f"'client' debe ser texto de 1 a {MAX_CLIENT_ID} caracteres")
+                service.heartbeat(name, client, user_label(body))
+                return 200, {"ok": True}
     raise NotFound(method + " /" + "/".join(parts))
 
 
