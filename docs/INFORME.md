@@ -628,3 +628,150 @@ La página tiene tres límites. La primera visita necesita el origen vivo. Si el
 
 **Ante el fallo de su servidor.** Cambia a otro en unos 2 s y, si no queda ninguno, sigue trabajando sin conexión.
 
+## 4. Operación de extremo a extremo: Alicia escribe una `x`
+
+**Situación.** Alicia (usuario `alice`) es dueña de la nota «Lista de compras» (`nota-9c1e`) y la comparte con Bob (usuario `bob`), que tiene rol de editor. El navegador de Alicia usa ahora el servidor `n2`, y el de Bob, `n4`. La sesión de Alicia es `alice.7f3a.3.<caducidad>.<firma>`: usuario `alice`, dispositivo `7f3a` y número de sesión 3.
+
+```
+alicia (navegador)          n2                         n1, n3, n4, n5              bob (navegador)
+  | insert(i, "x")          |                              |                              |
+  | crea 42@alice/7f3a      |                              |                              |
+  | (n.º 17), la aplica     |                              |                              |
+  | y la guarda             |                              |                              |
+  |-- POST /v1/sync ------->|                              |                              |
+  |                         | sesión, autoría, rol         |                              |
+  |                         | cerrojo; ¿toca la 17? sí     |                              |
+  |                         | log + fsync; integrar        |                              |
+  |<- lo que falta, vector -|                              |                              |
+  |   confirmadas <= 16     |-- push(17) en paralelo ----->| cada uno: fsync, integrar    |
+  |                         |<- vectores (n1 y n3 primero) |                              |
+  |                         | 3 copias: la 17 confirmada   |                              |
+  |-- POST /v1/sync ------->|                              |                              |
+  |<- confirmadas <= 17 ----|                              |                              |
+  |                         |                              |<-- POST /v1/sync (a n4) -----|
+  |                         |                              |--- op 17 ------------------->| ve la x
+```
+
+**Paso a paso, con los cambios de estado:**
+
+1. **En el navegador de Alicia,** la interfaz llama a la réplica local: `insert(i, "x")`. El núcleo crea la operación `42@alice/7f3a`, que es la número 17 de ese autor en esa nota y va detrás del carácter `41@bob/c2e1`. Se aplica al instante, y Alicia ya ve la `x` (G1). Se guarda en el almacenamiento del navegador, y el estado de la edición pasa a ser "en el dispositivo".
+2. **Justo después de editar,** y como mucho a los 0,5 s, el cliente envía a `n2`, por TLS:
+   ```
+   POST /v1/sync
+   Authorization: Bearer alice.7f3a.3.<caducidad>.<firma>
+   {"notes": {"nota-9c1e": {"vector": {"alice/7f3a": 16, "bob/c2e1": 25},
+                            "ops": [{"id": "42@alice/7f3a", "seq": 17,
+                                     "after": "41@bob/c2e1", "char": "x"}]}}}
+   ```
+   El vector dice que la réplica de Alicia tiene las 16 primeras operaciones de su propio dispositivo y las 25 primeras de Bob. Son números por autor, no contadores de Lamport: la operación 25 de Bob es la que tiene el id `41@bob/c2e1`.
+3. **`n2` procesa el lote.** La admisión está dentro de los límites. La sesión es válida: la firma cuadra, no ha caducado, y el número 3 no es menor que el número de sesión vigente de `alice`. La autorización pasa, porque el autor `alice/7f3a` es el de la sesión y, según lo que `n2` sabe, `alice` es dueña de `nota-9c1e`. Toma el cerrojo de la nota y comprueba que la 17 es la siguiente que espera de `alice/7f3a`, porque tiene hasta la 16. La añade al log con fsync, la integra, y su vector pasa a `alice/7f3a = 17`. Suelta el cerrojo y responde con lo que le falta a Alicia, su vector y "confirmadas hasta la 16", porque la 17 solo está en `n2`. El estado de la edición pasa a ser "enviada".
+4. **`n2` envía enseguida la 17 a `n1`, `n3`, `n4` y `n5`,** en paralelo, con un plazo de 1 s y la firma del clúster. Cada uno comprueba la firma, pero no vuelve a autorizar la operación, porque la autorización ya se decidió en la frontera. Cada uno toma el cerrojo, acepta en orden, escribe con fsync, integra y responde con su vector. Con las dos primeras respuestas, por ejemplo las de `n1` y `n3`, `n2` sabe que la 17 está en tres servidores: está **confirmada**.
+5. **En la siguiente sincronización de Alicia,** como mucho 0,5 s después, `n2` responde "confirmadas hasta la 17". La interfaz muestra la edición como confirmada, y desde ese momento vale G8.
+6. **Bob sincroniza con `n4`.** `n4` ve que el vector de Bob tiene `alice/7f3a = 16` y le envía la 17. La réplica de Bob ya tiene el ancla `41@bob/c2e1`, así que la integra, y Bob ve la `x`. Si no tuviera el ancla, la operación esperaría a que llegara (G6).
+
+**Rastro en los logs,** buscando por el id de la operación:
+```
+n2  client_sync      client=alice/7f3a note=nota-9c1e ops=1
+n2  ops_stored       op=42@alice/7f3a note=nota-9c1e
+n2  push_sent        op=42@alice/7f3a peers=n1,n3,n4,n5
+n1  ops_stored       op=42@alice/7f3a from=n2
+n3  ops_stored       op=42@alice/7f3a from=n2
+n2  confirm_advance  author=alice/7f3a note=nota-9c1e upto=17 copies=n1,n2,n3
+n4  ops_stored       op=42@alice/7f3a from=n2
+n4  client_sync      client=bob/c2e1 sent=42@alice/7f3a
+```
+
+En local, todo ocurre en menos de un segundo: el envío entre servidores tarda milisegundos, y lo que más tarda es esperar al siguiente ciclo de sincronización.
+
+## 5. Dos fallos y recuperación
+
+### 5.1 Qué puede fallar
+
+Los componentes que pueden fallar son los cinco nodos servidores, cada uno con su proceso y su disco, y los dispositivos de los clientes, cada uno con su proceso y su almacenamiento. Como cada nodo aloja un solo proceso (2.2), que caiga el proceso o el nodo entero solo se diferencia en si el disco sobrevive.
+
+**Con un solo fallo,** el sistema apenas lo nota. Si cae un servidor, sus clientes cambian a otro en unos 2 s, los cuatro restantes siguen confirmando (bastan tres) y Raft conserva la mayoría; si el caído era el líder de cuentas, se elige otro en 2 a 4 s. Si cae un cliente, solo quedan en espera sus ediciones no confirmadas, que siguen en su dispositivo. El caso que exige el curso son dos fallos a la vez, y el resto de esta sección lo analiza.
+
+### 5.2 Por qué el diseño cubre cualquier par
+
+Los pares se agrupan en tres clases, y dentro de cada clase todos se comportan igual:
+
+- **A. Dos servidores,** por ejemplo `n2` y `n3`. Quedan tres, justo W: se sigue editando, sincronizando y confirmando, y los clientes de los caídos cambian de servidor en unos 2 s. Toda edición confirmada sigue en algún servidor vivo, porque estaba en tres y solo han caído dos. Para las cuentas quedan 3 nodos de 5, que es mayoría, así que se sigue registrando. Al volver, cada servidor arranca desde su disco y se pone al día: las notas, por anti-entropía, y las cuentas, por `AppendEntries`. Si vuelve sin disco, lo hace con una encarnación nueva: recibe instantáneas y, en Raft, vuelve sin voto (3.5).
+- **B. Un servidor y un cliente,** por ejemplo `n2` y el portátil de Bob. Los demás clientes siguen igual, con cuatro servidores. Lo no confirmado de Bob está en su dispositivo: al volver, carga su estado y lo reenvía a cualquier servidor vivo. El servidor se recupera como en la clase A.
+- **C. Dos clientes,** por ejemplo Alicia y Bob. Los servidores y los demás clientes no notan nada, y cada cliente se recupera desde su dispositivo.
+
+Estas tres clases bastan por tres razones:
+- Para las notas, todos los servidores son equivalentes: no tienen roles y guardan los mismos datos, así que dos servidores cualesquiera se comportan como otros dos cualesquiera.
+- Los clientes son independientes entre sí y de los servidores: la caída de un cliente solo afecta a sus ediciones no confirmadas.
+- Que fallen "dos nodos completos" o "dos procesos" es el mismo par, porque cada nodo aloja un solo proceso. Lo único que cambia es si el disco sobrevive, y eso lo cubre la recuperación.
+
+**El único papel distinto es el líder de cuentas.** Que esté entre los caídos cambia cuánto dura la pausa del registro, pero no el resultado. Supongamos que caen el líder y otro servidor mientras Andrea se registra, con el id de cuenta `u-5d2a`. Hay dos casos, según cuándo cae el líder:
+- **Antes de confirmar la entrada.** La llamada al líder vence, el servidor de Andrea le responde 503 y su cliente reintenta con el mismo id. Los tres nodos que quedan eligen un líder nuevo en 2 a 4 s. Tanto si la entrada sobrevivió en algún log como si no, el registro se aplica una sola vez: si sobrevivió y llega a confirmarse, el reintento recibe "ya creada", y si no, el reintento crea la cuenta.
+- **Después de confirmarla y antes de responder.** La entrada está en tres nodos, y como solo han caído dos, al menos uno de los vivos la tiene. Un candidato sin esa entrada no conseguiría su voto, y necesita los tres. Por tanto, el nuevo líder la tiene. En cuanto confirma una entrada de su propio term, confirma también esta, y el reintento de Andrea recibe "ya creada" con la misma cuenta.
+
+En ningún caso aparecen dos cuentas `andrea`, ni Andrea recibe "nombre ocupado" por culpa de su propio registro. Se comprueba así:
+- se activa en el líder el punto de fallo "caer tras confirmar y antes de responder", y a la vez se mata a un seguidor;
+- en los eventos `raft_leader` hay como mucho un líder por term;
+- todos los servidores aplican la misma secuencia de entradas;
+- queda una sola cuenta por nombre.
+
+**Más allá del requisito.** Con un tercer servidor caído quedan dos. Se sigue editando, compartiendo e intercambiando ediciones, pero lo nuevo queda sin confirmar hasta que vuelva otro servidor, y nadie puede registrarse. El sistema se degrada de forma ordenada, sin dejar de funcionar.
+
+### 5.3 Par representativo: el servidor de Alicia y otro, durante la edición de la sección 4
+
+Caen `n2`, el servidor de Alicia, y `n3`, mientras `n2` atiende la sincronización que lleva la operación 17. `n2` puede caer en dos momentos distintos:
+
+- **Si cae antes del fsync.** Alicia no recibe respuesta y, a los 2 s, marca `n2` como sospechoso. Elige otro servidor al azar entre `n1`, `n4` y `n5`, porque `n3` también ha caído; supongamos que `n1`. En su primera sincronización con `n1` le envía la 17, que sigue sin confirmar. `n1` ya tiene hasta la 16, así que la acepta, la guarda y la reenvía a `n4` y `n5`. Con tres copias (`n1`, `n4` y `n5`), queda confirmada.
+- **Si cae después del fsync y antes de responder.** Es la respuesta perdida tras un efecto exitoso (F8). Para Alicia, es igual que el caso anterior: no recibe respuesta y reenvía la 17 a `n1`. La diferencia es que la 17 también está en el disco de `n2`. Cuando `n2` vuelva, la cargará de su log, y la anti-entropía la reconocerá como repetida, por su número, y la ignorará. La 17 queda exactamente una vez.
+
+**Qué observa Alicia.** Nunca deja de poder escribir. La `x` pasa de "en el dispositivo" a "enviada" unos 2 o 3 s después, el tiempo que tarda en vencer el plazo y cambiar de servidor, y poco después a "confirmada". Bob la recibe por `n4`, como siempre.
+
+**Recuperación.** `n2` y `n3` arrancan desde su disco, y la anti-entropía les lleva lo que les falta; a `n3`, también la 17. Si vuelven sin disco, lo hacen con una encarnación nueva. Los demás olvidan sus vectores, así que no cuentan como copias hasta que tienen de verdad los datos, que reciben por instantáneas.
+
+**Cómo se comprueba.**
+1. Se activa en `n2` el punto de fallo "caer tras el fsync" y se mata `n3` con `kill -9` durante una carga.
+2. Al final, todas las réplicas, de clientes y de servidores, tienen el mismo texto, la 17 aparece exactamente una vez y las confirmaciones se reanudan con tres servidores.
+3. Se mide cuánto tarda el cambio de servidor y cuánto tarda la 17 en confirmarse.
+4. Se repite borrando los directorios de datos de los dos caídos, y se comprueba que no falta ninguna edición confirmada.
+
+### 5.4 Límites que se declaran
+
+**Una sola máquina.** En la demo, los cinco nodos son procesos en un mismo ordenador. Eso no prueba la tolerancia a la pérdida de una máquina, porque las copias que comparten máquina pueden fallar juntas (fallos correlacionados, cap. 10). Lo que se prueba es la tolerancia a la caída de procesos y a la pérdida de sus directorios de datos. El diseño no depende de estar en una sola máquina: llevar cada nodo a otra solo cambia las direcciones de la configuración.
+
+**Raft después de perder discos.** Un nodo que vuelve sin disco vuelve sin voto (3.5), y hasta que se le devuelva, el registro tolera un fallo menos. Si se ha perdido el disco de un nodo, el registro sigue tolerando un fallo más; si se ha perdido el de dos, ya no tolera ninguno: necesita a los otros tres nodos, y un fallo más lo detiene. Devolver el voto es un cambio de configuración de Raft que esta versión no implementa. El resto del sistema se recupera por completo, y con caídas y reinicios que conservan el disco, Raft también. El requisito del curso no menciona la pérdida del disco; el diseño la cubre igualmente, con este límite.
+
+## Anexo A. Tabla de decisiones
+
+| Requisito | Ray (Fase 1) | Candidatos nativos | Diseño elegido | Razón o compromiso | Cap. |
+|---|---|---|---|---|---|
+| Comunicación | llamada a un método de un actor | gRPC / HTTP + JSON / TCP propio | HTTP + JSON sobre TLS, con la librería estándar; plazo explícito por llamada | el navegador habla HTTP; un solo protocolo; sin dependencias; se inspecciona con `curl` | 4 |
+| Identidad | nombre e id de autor por arranque | cuenta / dispositivo / arranque | autor = `usuario/dispositivo`, ligado a su estado guardado; nodo = id fijo + encarnación | una cuenta con varios dispositivos son varios autores; la encarnación evita contar copias perdidas | 6, 10 |
+| Descubrimiento | actor `Registry` | registro central / registro replicado / gossip / lista estática | lista estática + `GET /v1/cluster`, que el cliente guarda | membresía fija por despliegue; sin punto único | 8 |
+| Membresía | registro sin caducidad | leases / latidos / gossip | estática, con estado vivo o sospechoso según los latidos | con cinco nodos fijos basta saber quién responde | 8, 10 |
+| Propiedad del estado | cada actor, su copia | primario / shards / todos iguales | todas las réplicas son iguales; nadie es dueño | el CRDT converge sin dueño | 9 |
+| Durabilidad | ninguna | memoria / disco local / quórum | log con CRC y fsync + instantáneas; confirmada en W = 3 de N = 5 | f + 1 copias y al menos W + f servidores | 9, 10 |
+| Replicación | anti-entropía dirigida desde un hilo externo | primario y respaldos / consenso / sin líder | sin líder y completa; envío inmediato + anti-entropía | disponible sin acordar un orden | 5, 9 |
+| Consistencia | consistencia eventual fuerte | linealizable / causal / eventual | eventual (mismas operaciones, mismo texto) + garantías centradas en el cliente | es lo que necesita un editor sin conexión | 9 |
+| Cuentas | no había | AP con regla determinista / Raft propio / quórum de reservas | Raft propio entre los cinco, solo para cuentas; inicio de sesión con lectura local | el nombre único es un invariante; la minoría no registra, a cambio de no corregir nombres después | 7, 9 |
+| Reintentos y duplicados | ninguno (Ray no reintenta) | ids de petición con tabla / id de operación | id de operación = id de petición; deduplicación por vector | sin tabla extra; durable con el log | 4 |
+| Detección de fallos | error al llamar a un actor muerto | latidos / detector adaptativo / SWIM / solo plazos | latidos cada 0,5 s y sospecha a los 2 s; plazos de 2 s en el cliente | la corrección no depende del detector | 10 |
+| Partición | un interruptor | CP (la minoría se detiene) / AP | AP para el texto: todos editan, y solo confirma el lado con al menos tres servidores; CP para los nombres | P15 exige editar sin conexión; el nombre único exige acuerdo | 9, 10 |
+| Recuperación | Ray reinicia la réplica vacía | vacía + anti-entropía / desde disco | desde disco (instantánea + log), después anti-entropía; encarnación nueva si se perdió el disco | no perder lo confirmado | 10 |
+| Reconciliación | vector + operaciones que faltan | vector / árbol de Merkle / estado completo | vector, con un resumen por nota; instantánea si el log ya no cubre lo que falta | simple; pocos autores por nota | 5, 9 |
+| Scheduling | lo decide Ray | — | no hace falta; el cliente elige servidor al azar | no hay trabajos que repartir | 11 |
+| Contrapresión | ninguna | colas sin límite / límites + 503 + retroceso | límites de tamaño y de concurrencia, 503, retroceso con jitter | evitar el trabajo sin límite | 12 |
+| Observabilidad | log JSON por réplica | logs / métricas / trazas | logs JSON con ids estables; `/v1/status`; el id de operación como traza | reconstruir historias | 12 |
+| Seguridad | ninguna | sin autenticación / sesiones / firma por operación / TLS | sesiones HMAC con caducidad y número; roles por nota con autorización en la frontera; TLS con CA propia; HMAC entre nodos | sin estado de seguridad replicado; cubre F20 y F21 | 12 |
+| Modelo de datos (P15) | CRDT de secuencia | el mismo / Logoot / OT | el mismo | probado; Logoot intercala; OT necesita un servidor que ordene | 6, 9 |
+| Réplica del cliente (P15) | en el servidor | cliente delgado / reescrita en JavaScript / Go → WebAssembly | Go → WebAssembly + cliente CLI en Go; origen fijo, service worker y CORS | una sola implementación del algoritmo | 9 |
+| Compactación (P15) | ninguna | nada / solo el log / quitar marcas | instantáneas y recorte del log; marcas sin carácter y en rangos; vector en lugar de ids vistos; papelera con purga | quitar marcas rompe la convergencia con clientes desconectados | 9 |
+| Concurrencia interna | el actor atiende una llamada cada vez | cerrojo global / cerrojo por nota | cerrojo por nota, sin llamadas de red con el cerrojo tomado | simple; las carreras se buscan con `-race` | 3 |
+
+## Referencias
+
+Material del curso Sistemas Distribuidos 2026, capítulos 3 a 12, citados en el texto como «cap. N». https://matcom.github.io/distributed-systems-2026/es/
+
+1. Apache Cassandra, documentación sobre las marcas de borrado (tombstones) y la opción `gc_grace_seconds`. https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/tombstones.html
+2. Yjs, `INTERNALS.md` (versión 13.6.8). https://sources.debian.org/src/node-yjs/13.6.8-1/INTERNALS.md
+3. Automerge, especificación del formato binario de documentos. https://automerge.org/automerge-binary-format-spec/
+4. Google Drive Blog, *What's different about the new Google Docs* (serie, 2010). https://drive.googleblog.com/2010/09/whats-different-about-new-google-docs_22.html
+5. D. Ongaro y J. Ousterhout, *In Search of an Understandable Consensus Algorithm (Extended Version)*, USENIX ATC 2014.
