@@ -305,3 +305,326 @@ Para los nodos lentos y la pérdida de paquetes (F3 y F4) se usa `tc netem` sobr
 
 Cassandra usa un plazo parecido, `gc_grace_seconds`, de 10 días por defecto: un nodo que vuelve pasado ese plazo puede resucitar datos borrados [1]. El plazo cambia memoria de metadatos por un tiempo máximo sin conexión, y en un editor pensado para trabajar desconectado sin límite no compensa en esta versión.
 
+## 3. Fichas por componente
+
+Cada ficha sigue el modelo del curso. Primero, responsabilidad, dónde corre, entradas y salidas, estado, dependencias y protocolo. Después, cómo decide, por qué ese diseño y cómo responde a su propio fallo o al de una dependencia. Las fichas 3.1 a 3.10 describen los componentes del nodo servidor; el núcleo de réplica (3.1) está también en cada cliente. La ficha 3.11 describe el cliente.
+
+### 3.1 Núcleo de réplica
+
+**Responsabilidad.** Mantener el estado replicado de una nota, es decir, su texto y sus metadatos (dueño, miembros con su rol y papelera), y aplicar las operaciones de forma que todas las réplicas converjan.
+
+**Dónde corre.** Es una biblioteca Go sin red ni disco, la misma en los servidores y en los clientes; en el navegador, compilada a WebAssembly.
+
+**Entradas y salidas.** Entran las ediciones locales (`insert(i, c)` y `delete(i)`), que el núcleo convierte en operaciones con id, y las operaciones remotas. Salen el texto visible, el vector, las operaciones que le faltan a otra réplica dado su vector, y las operaciones que esperan a su ancla.
+
+**Estado.** La lista ordenada de elementos (id, carácter y marca de borrado), el reloj de Lamport, el vector, las operaciones en espera y los metadatos.
+
+**Dependencias.** Ninguna. Es determinista, y por eso se prueba sin red y sin tiempo.
+
+**Protocolo.** No tiene uno propio, pero define el formato de las operaciones:
+```
+{"id": "42@alice/7f3a", "seq": 17, "after": "41@bob/c2e1", "char": "x"}     inserción
+{"id": "43@alice/7f3a", "seq": 18, "target": "40@bob/c2e1"}                borrado
+```
+`seq` es el número de la operación de ese autor en esa nota; `after` y `target` son ids de carácter.
+
+**Cómo decide.** Una inserción se coloca justo detrás de su ancla, saltando los elementos con id mayor que el suyo; los ids se comparan por su contador de Lamport y, si empatan, por su autor. Así, dos inserciones concurrentes en el mismo sitio quedan en el mismo orden en todas las réplicas: si detrás de `a` se insertan a la vez `x` = (2, A) e `y` = (2, B), el texto es `a y x`, llegue antes la que llegue. Un borrado no quita el elemento, sino que lo marca, y lo que queda se llama **marca de borrado**. Una operación cuyo número ya está en el vector es una repetición y se ignora (G5). Una operación cuya ancla aún no ha llegado espera a que llegue (G6). Los metadatos se resuelven con la regla "gana la escritura de id mayor", que es una política y se declara como tal: «Last-writer-wins es una política, no la verdad» (cap. 9).
+
+**Por qué así.** Aplicar operaciones es conmutativo e idempotente y respeta la dependencia directa, así que no importan ni el orden de llegada ni las repeticiones, y no hace falta acordar un orden (cap. 9). Ordenar por (Lamport, autor) da un orden total, pero ese orden no crea causalidad (cap. 6). Por eso el contrato no promete cuál de dos inserciones concurrentes va primero, sino solo que es la misma en todas partes. Es el mismo CRDT de la Fase 1, ya probado. Se descartaron Logoot y LSEQ, que pueden intercalar letra a letra dos palabras escritas a la vez en el mismo sitio, y la transformación de operaciones (OT), que normalmente necesita un servidor que ordene todas las ediciones.
+
+**Ante fallos.** Cae con su proceso. Su estado se reconstruye desde el almacén durable en el servidor (3.2), o desde el almacenamiento del dispositivo en el cliente (3.11).
+
+#### Metadatos que crecen, y su compactación
+
+P15 incluye la recolección de metadatos entre sus focos. En Concur crecen el log de operaciones de cada nota, las marcas de borrado, el vector (con una entrada por cada dispositivo que editó la nota), el log de cuentas y la lista de notas purgadas. La política es esta:
+- **El log de cada nota se compacta con instantáneas,** en las que cada borrado queda solo como la marca del elemento borrado.
+- **Las marcas de borrado se conservan sin su carácter:** de un elemento borrado solo quedan su id y la marca, y en instantáneas y transferencias, las marcas seguidas de un mismo autor con contadores consecutivos viajan como un rango.
+- **El vector sustituye al conjunto de ids vistos de la Fase 1.** Como cada autor envía sus operaciones en orden, "ya la tengo" equivale a "su número es menor o igual que mi vector para ese autor", y basta una entrada por autor.
+- **La papelera recolecta notas enteras.** Pasados 30 días, cada servidor borra los datos de la nota y guarda solo su id, para rechazar con un 410 las operaciones tardías. Un dispositivo que vuelve con ediciones pendientes de esa nota ofrece guardarlas como nota nueva.
+- **No se compactan** las entradas del vector ni el log de cuentas, que es pequeño.
+
+En la campaña se mide cuántos bytes de metadatos hay frente al texto visible a lo largo del tiempo.
+
+**Por qué no se quitan las marcas de borrado.** Quitar una marca solo es seguro si ninguna operación futura puede necesitarla para colocarse, y con clientes que pueden estar desconectados indefinidamente no hay forma de saberlo. Un ejemplo concreto:
+
+```
+Estado de partida, en todas las réplicas:
+  a = (1, A)                 primer carácter
+  x = (2, B), detrás de a    después se borra: queda su marca
+  y = (3, C), detrás de x
+Un cliente desconectado, que solo había visto la a, escribe:
+  z = (2, D), detrás de a
+
+Réplica que conserva la marca de x:  a [x] y   z encuentra a x, que es menor que z, y se coloca delante  ->  a z y
+Réplica que quitó la marca de x:     a y       z encuentra a y, que es mayor que z, la salta y va detrás ->  a y z
+```
+
+Las dos réplicas tienen las mismas operaciones y muestran textos distintos, así que se rompe la convergencia (G3). El caso se comprobó con el CRDT de la Fase 1 (`concur/sequence.py`): con la marca sale `azy`, y sin ella, `ayz`. En la versión nativa queda como test. Es un ejemplo de una idea del cap. 6: para distinguir más historias, un sistema tiene que conservar más información o coordinar más. Quitar las marcas sería conservar menos información sin coordinar más.
+
+Las referencias que cita el enunciado de P15 resuelven esto de forma parecida. Yjs también conserva las marcas de borrado y descarta su contenido [2], y Automerge conserva el historial completo del documento [3]. Google Docs, en cambio, ordena todas las ediciones en un servidor central [4], y ese orden central hace innecesarias las marcas, a costa de no permitir la misma libertad para editar sin conexión.
+
+### 3.2 Almacén durable
+
+**Responsabilidad.** Que lo que un servidor dice tener esté de verdad en su disco, y recuperarlo al arrancar.
+
+**Dónde corre.** En cada servidor, sobre su directorio de datos.
+
+**Entradas y salidas.** Entran los lotes de operaciones aceptadas, que llegan de la API, del envío inmediato y de la anti-entropía, además de las entradas del log de Raft y las instantáneas. Sale el estado recuperado al arrancar.
+
+**Estado.** Por nota, un log de operaciones (una línea JSON por operación, con una suma de comprobación CRC) y su última instantánea. Además, el estado persistente de Raft (`currentTerm`, `votedFor` y su log), la identidad del nodo (id y encarnación) y la lista de notas purgadas.
+
+**Dependencias.** El disco local, con `fsync` y renombrado atómico.
+
+**Protocolo.** Formatos de archivo con número de versión.
+
+**Cómo decide.** La regla central es que una operación se escribe en el log con fsync antes de contarla en el vector y antes de responder a nadie. Por eso "el vector de un servidor" significa siempre "lo que tiene en disco", y eso es lo que permite contar copias (2.5.2). Para no pagar un fsync por cada operación, se hace uno por lote. Cuando el log de una nota pasa de cierto tamaño, se escribe una instantánea de forma atómica (archivo temporal, fsync y renombrado) y después se recorta el log. Al arrancar, el nodo carga la instantánea, aplica el log, descarta la última línea si quedó a medio escribir y solo entonces abre su puerto, de modo que "escuchar" significa "estar listo".
+
+Cuando un nodo vuelve sin su disco, crea una encarnación nueva, y los demás, al verla en sus latidos, olvidan el vector que conocían de él. Si no lo olvidaran, seguirían contando como copias unas operaciones que ese nodo ya no tiene. Es la idea del cap. 10 de un nombre lógico estable con una encarnación que cambia.
+
+**Por qué así.** Confirmar en 3 de 5 solo tiene sentido si cada copia está de verdad en disco: es el límite de persistir antes de responder del cap. 7. Un servidor recién arrancado puede ir atrasado y, aun así, es seguro que atienda: el cliente nunca retrocede (3.11), y las confirmaciones que ese servidor calcula solo pueden quedarse cortas, nunca pasarse.
+
+**Ante su fallo.** Si el proceso cae en mitad de una escritura, la última línea queda rota; como nunca se respondió sobre ella, se descarta sin perder nada prometido. Si cae en mitad de una instantánea, quedan la anterior y el log, que se vuelven a aplicar sin efecto doble, porque aplicar dos veces la misma operación no cambia nada. Si el disco se llena o da errores, el servidor deja de aceptar escrituras (responde 503) y lo registra. Si el disco se pierde, el nodo vuelve con encarnación nueva y se rehace desde los demás con instantáneas y anti-entropía; lo que eso supone para Raft está en 3.5.
+
+**Un matiz de los experimentos.** Con `kill -9`, lo escrito sin fsync no se pierde, porque el sistema operativo sigue vivo y vacía su caché más tarde. El fsync protege ante la caída del sistema operativo o un apagón. Los experimentos con `kill -9` no distinguen esos dos casos, y así se declara.
+
+### 3.3 API de sincronización
+
+**Responsabilidad.** Atender `POST /v1/sync`: aceptar las operaciones nuevas de cada cliente y darle lo que le falta.
+
+**Dónde corre.** En cada servidor.
+
+**Entradas y salidas.** Entran la sesión del cliente y, por cada nota del dispositivo, su vector y las operaciones propias que el servidor aún no tiene. El cliente solo envía operaciones suyas: recibe las de otros autores, pero nunca las reenvía. Salen, por nota, las operaciones que le faltan al cliente, el vector del servidor y hasta qué número están confirmadas las operaciones de ese cliente. Salen también los cambios de acceso: notas que le han compartido, notas que ya no puede ver y notas purgadas.
+
+**Estado.** Ninguno propio; todo es del núcleo y del almacén.
+
+**Dependencias.** Sesiones y autorización, control de admisión, núcleo, almacén y replicador.
+
+**Protocolo.** HTTPS y JSON. Los errores posibles son:
+- 400: la petición está mal formada;
+- 401: la sesión no es válida o ha caducado;
+- 403: falta permiso, o el autor no es el de la sesión;
+- 410: la nota se purgó;
+- 503: el servidor está sobrecargado o sin disco; la respuesta lleva `Retry-After`.
+
+**Cómo decide.** Para cada lote, en este orden:
+1. Control de admisión: si se superan los límites, 503.
+2. Sesión: tienen que cuadrar la firma, la caducidad y el número de sesión; si no, 401.
+3. Autorización de cada operación (3.4): si falla, 403 para esa nota y un evento de auditoría.
+4. Toma el cerrojo de la nota y acepta, de cada autor, solo la siguiente operación que espera; las que ya conoce, las ignora.
+5. Escribe el lote en el log con fsync, lo integra en la réplica y actualiza el vector.
+6. Suelta el cerrojo, avisa al replicador y responde.
+
+**Por qué así.** Una sola petición para todas las notas del dispositivo evita abrir una conexión por nota cada medio segundo. Que el cliente envíe solo lo suyo hace que cada operación entre al sistema por un único punto de control, el servidor que la recibe de su autor, que es donde se autoriza (3.4); lo ajeno circula entre servidores. Nunca se hace una llamada de red con el cerrojo tomado, porque dos servidores que se esperasen mutuamente quedarían bloqueados. Es el mismo riesgo que el diseño de la Fase 1 ya evitaba ([ARQUITECTURA.md](ARQUITECTURA.md)). Las carreras de datos se buscan con `go test -race` (cap. 3).
+
+**Ante fallos.** Si el servidor cae, sus clientes cambian a otro (3.11) y no se pierde nada, porque lo no confirmado sigue en el dispositivo. Si falla el almacén, responde 503. Si el replicador no alcanza a los compañeros, las confirmaciones se retrasan, pero las ediciones siguen entrando.
+
+### 3.4 Sesiones y autorización
+
+**Responsabilidad.** Saber quién hace cada petición y si puede hacer lo que pide.
+
+**Dónde corre.** En cada servidor.
+
+**Entradas y salidas.** Entra cada petición con su sesión. Sale "aceptar" o "rechazar" (401 o 403) y, si rechaza, un evento de auditoría.
+
+**Estado.** Ninguno propio. Lee el secreto del clúster, de la configuración; el número de sesión vigente de cada usuario, del directorio de cuentas (3.5); y los roles de cada nota, de sus metadatos (3.1).
+
+**Dependencias.** El directorio de cuentas y el núcleo.
+
+**Protocolo.** Una sesión tiene la forma `usuario.dispositivo.número.caducidad.firma`, donde la firma es un HMAC-SHA256 del resto, calculado con el secreto del clúster. La entrega `POST /v1/sessions` después de comprobar la contraseña.
+
+**Cómo decide.** Una sesión es válida si la firma cuadra, no ha caducado y su número no es menor que el número de sesión vigente del usuario. Ese número sube cuando el usuario cierra la sesión en todos sus dispositivos o cambia la contraseña. Cualquier servidor lo comprueba por su cuenta, sin tablas de sesiones compartidas.
+
+Con la sesión validada, cada operación tiene que cumplir dos condiciones más. Su autor tiene que ser el `usuario/dispositivo` de la sesión. Y el rol del usuario en la nota, según lo que el servidor sabe en ese momento, tiene que permitirla. Editar el texto exige ser dueño o editor. Cambiar miembros o roles, o borrar y restaurar la nota, exige ser el dueño, aunque cada miembro puede quitarse a sí mismo.
+
+Al rechazar, responde 403 y anota un evento de auditoría con la hora, el nodo, el usuario, la acción, la nota y el motivo; nunca anota la sesión ni contraseñas. Entre servidores, cada llamada lleva una firma HMAC del cuerpo y de la hora, hecha con el secreto del clúster.
+
+**Por qué así.** Verificar las sesiones sin estado compartido evita tener que replicar estado de seguridad. La autorización se decide **en la frontera**: la hace el servidor que recibe la operación de su autor. Una vez aceptada, la operación forma parte de la historia de la nota, y los demás servidores, que son de confianza, no la vuelven a juzgar. Si cada servidor juzgara con su propia vista de los miembros, dos servidores con vistas distintas podrían acabar con historias distintas, y la convergencia se rompería. El coste es la ventana de revocación declarada en 1.5.
+
+**Ejemplo: una operación a nombre de otro (F20).** Mallory tiene una sesión válida, que es suya, y envía una operación cuyo autor es `alice/7f3a`. La autenticación pasa, pero la autorización no, porque el autor no es el de la sesión. Mallory recibe un 403, el estado de la nota queda intacto y se anota un evento de auditoría.
+
+**Ante fallos.** No tiene estado propio que perder. Si el directorio de un servidor va atrasado, ese servidor puede aceptar todavía una sesión que otro ya rechaza: es la misma ventana declarada.
+
+### 3.5 Directorio de cuentas (Raft)
+
+**Responsabilidad.** Gestionar las cuentas con nombres únicos (registro, cambio de contraseña y cierre de sesión en todos los dispositivos) y responder quién es cada usuario.
+
+**Dónde corre.** En los cinco servidores, que forman un grupo Raft de membresía fija.
+
+**Entradas y salidas.** Entran las peticiones de cuenta, que recibe cualquier servidor y pasa al líder, y los mensajes Raft de los compañeros. Sale el resultado de cada petición ("creada", "ya creada", "nombre ocupado" o "no se puede ahora") y el estado aplicado, que leen el inicio de sesión y la autorización.
+
+**Estado.** En disco, `currentTerm`, `votedFor`, el log de Raft y el índice confirmado. En memoria, el estado aplicado: por cuenta, su id, su nombre, el verificador de la contraseña (PBKDF2 con sal) y el número de sesión vigente.
+
+**Dependencias.** El almacén durable, el canal Raft y el reloj monotónico, para los plazos de elección.
+
+**Protocolo.** Raft, el modelo de consenso que el cap. 7 toma como principal, con sus dos mensajes, `RequestVote` y `AppendEntries`, sobre HTTPS.
+
+**Cómo decide.**
+- *Elección.* Un seguidor que no oye al líder durante un plazo aleatorio de 2 a 4 s incrementa el term, se vota a sí mismo y pide votos. Cada nodo vota como mucho una vez por term, y solo a un candidato cuyo log esté al menos tan al día como el suyo. Con 3 votos de 5, el candidato es líder, y envía `AppendEntries` cada 0,5 s, que también le sirven de latido.
+- *Persistencia.* `currentTerm`, `votedFor` y las entradas del log se guardan con fsync antes de responder a cualquier mensaje.
+- *Confirmación.* Una entrada está confirmada cuando la tiene una mayoría, 3 de 5. El líder solo cuenta copias de entradas de su propio term, y las anteriores quedan confirmadas con ellas. Es la regla del artículo de Raft [5] que evita perder entradas tras un cambio de líder.
+- *Registro.* El cliente crea el id de la cuenta y envía el nombre y la contraseña al servidor que esté usando. Ese servidor calcula el verificador, de modo que la contraseña nunca entra en el log, y pasa la petición al líder. Al aplicar la entrada confirmada, si el nombre está libre, se crea la cuenta. Si ya existe con el mismo id de cuenta, es un reintento, y la respuesta es "ya creada". Si existe con otro id, la respuesta es "nombre ocupado". Si no hay líder o vence el plazo, el servidor responde 503 ("no se puede registrar ahora"), y el cliente reintenta con el mismo id.
+- *Inicio de sesión.* Lee el estado aplicado del propio servidor, sin pasar por el líder.
+
+**Las cinco preguntas que el cap. 7 plantea a un diseño con consenso:**
+1. *Qué estado necesita consenso:* solo las cuentas.
+2. *Por qué no basta una replicación más débil:* el nombre único es un invariante, y un CRDT solo garantiza convergencia (2.5.3).
+3. *Cuántas réplicas y qué tolerancia:* los mismos cinco servidores, con mayoría de 3; con dos fallos cualesquiera se sigue registrando. Es el mismo 3 que W, porque los dos salen de f + 1 con f = 2.
+4. *Qué ocurre en una partición minoritaria:* no se registra. Un líder antiguo que queda aislado no consigue mayoría y no confirma nada; al reconectarse, ve un term mayor y se retira.
+5. *Qué queda fuera del consenso:* las notas, compartir y las ediciones, que no tienen líder; el inicio de sesión, que lee la copia local; y los reintentos del cliente. Estos últimos no los resuelve el consenso: «el problema de request ID e idempotencia del Capítulo 4 sobrevive al consenso» (cap. 7). Por eso el id de la cuenta hace de id de petición.
+
+**Nodo que vuelve sin disco.** Raft supone que cada nodo recuerda su term, su voto y su log. Un nodo que los olvida podría votar dos veces en el mismo term, o votar a un candidato al que le faltan entradas confirmadas. Por eso un nodo que vuelve con una encarnación nueva no vota ni cuenta para la mayoría: recibe el log del líder y sirve lecturas, nada más. Con esa regla, una cuenta confirmada sobrevive a la pérdida del disco de dos nodos. Sigue al menos en un nodo con voto, cualquier líder nuevo necesita ese voto, y ese nodo solo vota a candidatos tan al día como él; por tanto, el nuevo líder la tiene. Devolverle el voto a un nodo así es un cambio de configuración de Raft, que esta versión no implementa; la consecuencia se declara en 5.4.
+
+**Por qué así.** La elección del consenso se justifica en 2.5.3. Además, Raft divide el problema en piezas que se pueden explicar y probar por separado: elección, replicación del log y restricciones de seguridad (cap. 7).
+
+**Ante fallos.** Si cae un seguidor, nada cambia mientras queden tres nodos con voto. Si cae el líder, hay una elección de 2 a 4 s, durante la que los registros esperan; las cuentas ya creadas siguen funcionando. Sin una mayoría alcanzable no se registra nadie, pero se sigue iniciando sesión y editando.
+
+### 3.6 Replicador y confirmaciones
+
+**Responsabilidad.** Llevar enseguida a los demás servidores lo que entra por este, y calcular qué está confirmado.
+
+**Dónde corre.** En cada servidor.
+
+**Entradas y salidas.** Entran los lotes recién guardados y las respuestas de los compañeros, que traen su vector. Salen los envíos a los compañeros y, hacia la API, hasta dónde está confirmada cada operación.
+
+**Estado.** Para cada compañero y cada nota, el último vector conocido, y la encarnación de cada compañero.
+
+**Dependencias.** La membresía y el detector, para saber a quién enviar, y que cada compañero guarde con fsync antes de responder (3.2).
+
+**Protocolo.** `POST /v1/peer/push` con las operaciones nuevas. El compañero responde con su vector después de escribirlas con fsync.
+
+**Cómo decide.** Envía a todos los compañeros no sospechosos en paralelo, con un plazo de 1 s, sin esperar a las respuestas para seguir atendiendo. Como mucho hay un envío en curso por compañero: si el anterior sigue pendiente, ese envío se salta, y la anti-entropía lo repara después. Una operación está confirmada cuando al menos tres servidores, contando el propio, tienen en su vector de esa nota, para su autor, un número mayor o igual que el de la operación (2.5.2). Si cambia la encarnación de un compañero, olvida su vector.
+
+**Por qué así.** El envío inmediato hace que una edición llegue a los demás servidores en milisegundos, en lugar de esperar a una ronda de anti-entropía. El cálculo de confirmaciones usa información que ya viaja en las respuestas, sin mensajes nuevos, y nunca confirma de más.
+
+**Ante fallos.** Si cae, cae con el proceso, y lo que no llegó a enviar lo lleva la anti-entropía. Si cae un compañero, se lo salta y confirma con los otros.
+
+### 3.7 Anti-entropía
+
+**Responsabilidad.** Reparar cualquier diferencia entre servidores: lo que se perdió en el envío inmediato, lo que aceptó un nodo durante una partición y lo que le falta a un nodo que vuelve.
+
+**Dónde corre.** En cada servidor, que la inicia por su cuenta. En la Fase 1, las rondas las dirigía un hilo externo.
+
+**Entradas y salidas.** Entra el resumen del compañero; salen las operaciones que le faltan a cada uno, o una instantánea.
+
+**Estado.** Ninguno propio; usa el del núcleo.
+
+**Dependencias.** La membresía y el detector, para elegir compañero, el núcleo y el almacén.
+
+**Protocolo.** `POST /v1/peer/sync`, de ida y vuelta, en tres pasos:
+1. Se intercambia un resumen por nota (un hash de su vector), para no comparar en detalle las notas que ya coinciden.
+2. Para cada nota distinta, se intercambian los vectores, y cada uno envía al otro lo que le falta.
+3. Si lo que falta ya no está en el log porque se compactó, se envía la instantánea de la nota (`GET /v1/peer/notes/<id>/snapshot`) y después lo nuevo.
+
+Es el gossip de ida y vuelta del cap. 5, en el que los dos intercambian resúmenes o actualizaciones; aquí los resúmenes son los vectores.
+
+**Cómo decide.** Cada segundo elige al azar un compañero entre los no sospechosos.
+
+**Por qué así.** El envío inmediato es rápido, pero puede perder cosas. La anti-entropía es más lenta, pero, como siempre pregunta "¿qué te falta?", no deja nada sin reparar y no amplifica reintentos. El gossip mueve las operaciones y el CRDT decide cómo se combinan: son piezas complementarias (cap. 5).
+
+**Qué se mide** (cap. 5): las rondas hasta que el 50 %, el 90 % y el 100 % de los servidores tienen una edición, los mensajes enviados y el efecto de la pérdida de mensajes, con mediana y p95 de varias ejecuciones con semillas fijas.
+
+**Ante fallos.** Si el compañero elegido no responde, en la ronda siguiente se elige otro.
+
+### 3.8 Membresía y detector de fallos
+
+**Responsabilidad.** Saber cuáles son los servidores y cuáles parecen vivos ahora.
+
+**Dónde corre.** En cada servidor.
+
+**Entradas y salidas.** Entran los latidos de los compañeros. Sale el estado de cada uno, vivo o sospechoso, que usan los demás componentes, y la lista de servidores para los clientes (`GET /v1/cluster`).
+
+**Estado.** La lista fija de los cinco servidores, que viene de la configuración. Por compañero, la hora de su último latido (en reloj monotónico), su encarnación y su versión de protocolo.
+
+**Dependencias.** La configuración.
+
+**Protocolo.** `POST /v1/peer/heartbeat` cada 0,5 s, con id, encarnación y versión del protocolo. Un compañero con una versión incompatible se rechaza, y queda anotado en el log.
+
+**Cómo decide.** Un compañero pasa a sospechoso si no llega nada suyo en 2 s, y vuelve a estar vivo en cuanto llega algo. No hay un estado "muerto": la membresía es la lista fija, y el detector solo dice a quién no merece la pena enviar ahora. Así quedan separadas, como recomienda el cap. 10, la salida del detector y la autoridad sobre quién es miembro.
+
+**Por qué así.** Con cinco nodos fijos basta saber quién responde: la configuración estática es adecuada para un clúster pequeño que cambia poco (cap. 8), y los estados de un protocolo de membresía como SWIM (cap. 5) no hacen falta. Los 2 s equivalen a cuatro latidos perdidos seguidos. En la Fase 1, la latencia local fue de milisegundos (p99 entre 6 y 19 ms, [EXPERIMENTOS.md](EXPERIMENTOS.md)), y el escenario de nodo lento del curso (F3) usa retrasos de 250 a 1000 ms, así que un nodo lento no se confunde con uno caído. Es la proporción del ejemplo del cap. 10 (latido cada 1 s, sospecha a los 4 s); como allí se dice, no hay un valor universalmente correcto, y este se ajusta con la campaña.
+
+Sobre todo, una sospecha equivocada no rompe nada: «Un tiempo de espera es una decisión local, no un hecho remoto» (cap. 10). Lo peor que puede pasar es que un servidor deje de enviar a un compañero vivo durante un rato, o que un cliente cambie de servidor sin necesidad, y la anti-entropía lo pone todo al día. De que el detector acierte depende la rapidez del sistema, no su corrección (converger y no perder nada confirmado). Raft tampoco depende de este detector, porque tiene sus propios plazos y terms.
+
+**Ante fallos.** No tiene estado que deba sobrevivir. Al arrancar, vuelve a saber quién responde con los primeros latidos.
+
+### 3.9 Control de admisión
+
+**Responsabilidad.** Que un servidor no acepte trabajo ilimitado.
+
+**Dónde corre.** En cada servidor, antes de la API.
+
+**Entradas y salidas.** Entra cada petición; sale aceptarla, o un 503 con `Retry-After`.
+
+**Estado.** El número de peticiones en curso.
+
+**Dependencias.** Ninguna.
+
+**Protocolo.** El de la API (3.3).
+
+**Cómo decide.** Con límites al tamaño del cuerpo, al número de operaciones por lote y a las peticiones simultáneas: por ejemplo, 1 MiB, 1000 operaciones y 64 peticiones. Son valores iniciales que se ajustan en la campaña.
+
+**Por qué así.** «Aceptar trabajo ilimitado no es "mayor disponibilidad"» (cap. 12): un servidor saturado responde tarde a todos. Como los clientes ya reintentan con retroceso exponencial y jitter, un 503 no los hace insistir más rápido.
+
+**Ante fallos.** No tiene estado que perder.
+
+**Se prueba con** los escenarios de sobrecarga (F16: rendimiento útil, p50, p95 y p99, y rechazos) y de amplificación de reintentos (F17).
+
+### 3.10 Observabilidad e inyección de fallos
+
+**Responsabilidad.** Dejar evidencia para reconstruir cualquier historia, y permitir provocar fallos en los experimentos.
+
+**Dónde corre.** En cada servidor; los clientes también escriben su historia.
+
+**Entradas y salidas.** Entran los eventos de los demás componentes. Salen:
+- **Un log JSON por proceso,** con una línea por evento e ids estables: nodo, encarnación, nota, operación (`contador@autor`), compañero, cliente y, en Raft, term e índice. Algunos eventos son `client_sync`, `ops_stored`, `push_sent`, `confirm_advance`, `peer_suspected`, `raft_leader`, `raft_commit` y `auth_denied`. El id de operación hace de id de traza: buscar `42@alice/7f3a` en todos los logs da el camino completo de esa edición (sección 4).
+- **`GET /v1/status`:** por nota, el vector, hasta dónde está confirmado, el tamaño del log, las marcas de borrado y las operaciones en espera; por compañero, su estado, su último latido y su vector conocido; en Raft, el term, el líder y el índice confirmado.
+- **Historias de cliente:** qué se pidió, qué se leyó y cuándo, para clasificar lo observado según el modelo de consistencia, como pide el escenario de lectura de réplica obsoleta (F11).
+
+**Estado.** Solo los archivos de log.
+
+**Dependencias.** Ninguna; los demás componentes dependen de él para registrar.
+
+**Protocolo.** El formato de los eventos y `GET /v1/status`.
+
+**Inyección de fallos.** Los interruptores de 2.7, que solo existen con la bandera de arranque. Cada fallo inyectado queda en el log.
+
+**Panel de operación.** Una página que lee `/v1/status` de los cinco nodos y muestra el estado del clúster en vivo. Es una herramienta de operación, no parte del servicio.
+
+### 3.11 Cliente: réplica, sincronizador y página web
+
+**Responsabilidad.** Que el usuario pueda editar siempre, y que lo editado llegue a los servidores en cuanto se pueda.
+
+**Dónde corre.** En el dispositivo: en el navegador, como WebAssembly dentro de la página, o en el cliente CLI.
+
+**Entradas y salidas.** Entran las ediciones del usuario, a través de la interfaz, y las respuestas de los servidores. Salen hacia la interfaz el texto y el estado de cada edición, y hacia el servidor actual, las sincronizaciones.
+
+**Estado.** Guardado en el dispositivo, con número de versión de formato:
+- por nota, la réplica y las operaciones propias aún no confirmadas;
+- la identidad: id del dispositivo, usuario y sesión;
+- la lista de servidores, y cuáles están en sospecha y hasta cuándo.
+
+**Dependencias.** El núcleo (3.1), el almacenamiento del dispositivo y, solo para intercambiar ediciones, algún servidor vivo.
+
+**Protocolo.** El de la API de sincronización (3.3) y el de cuentas (3.5).
+
+**Cómo decide.** Cada edición se aplica en la réplica local y se guarda en el dispositivo antes de mostrarse como "en el dispositivo". El cliente sincroniza cada 0,5 s y justo después de editar, con un solo intento en curso y un plazo de 2 s. Una edición pasa a "confirmada" cuando el servidor dice que su número está confirmado. El cliente arranca conociendo una sola dirección, la del servidor del que se cargó. En la primera visita pide la lista de servidores (`GET /v1/cluster`) y la guarda, para poder seguir aunque ese servidor caiga.
+
+Si vence el plazo, se rechaza la conexión o llega un 503, el cliente reintenta, siempre con los mismos ids. Marca ese servidor como sospechoso durante un tiempo creciente (5 s, 10 s… hasta 30 s) y prueba otro al azar entre los demás. Si no queda ninguno, espera con retroceso exponencial, de 200 ms a 10 s, con jitter. No hay un número máximo de intentos, porque un cliente sin red tiene que poder insistir durante días; el límite es de ritmo, y con todo caído hace como mucho un intento cada 10 s.
+
+No reintenta un 400, un 401, un 403 ni un 410, que no se arreglan insistiendo. Con un 401 (sesión caducada), sigue editando y pide al usuario que vuelva a iniciar sesión; lo pendiente se envía después. Con un 403 o un 410 en una nota, deja de enviar sus cambios y ofrece guardarlos como nota propia.
+
+**Por qué así.**
+- **Guardar antes de mostrar** hace que lo que el usuario ve como guardado sobreviva a que se cierre la pestaña o se apague el dispositivo.
+- **Cambiar de servidor sin balanceador.** El cliente lo hace él mismo: el cap. 8 presenta las dos formas, en el cliente o con un proxy, y un proxy sería otro punto único de fallo.
+- **Lecturas monótonas.** Cambiar a un servidor más atrasado nunca hace retroceder la réplica, porque el cliente solo recibe las operaciones que le faltan y nunca descarta las que ya tiene.
+
+**La página web.** Se sirve siempre desde el mismo servidor de origen, porque el navegador separa el almacenamiento por origen (esquema, dirección y puerto): cargarla desde otro servidor daría otro almacenamiento, y lo editado sin conexión parecería perdido. Para poder recargarla aunque ese servidor haya caído, un service worker guarda sus archivos estáticos en el propio navegador. Un service worker es un script que el navegador ejecuta aparte de la página y que puede responder sin red; vive en el navegador, no en los servidores. Los demás servidores responden con cabeceras CORS para que la página pueda hablar con ellos. El estado se guarda en IndexedDB, y la página pide almacenamiento persistente (`navigator.storage.persist()`) para que el navegador no lo libere por falta de espacio.
+
+La página tiene tres límites. La primera visita necesita el origen vivo. Si el usuario borra los datos del sitio, pierde lo que no se había sincronizado. Y un navegador que no confía en la CA del clúster no registra el service worker.
+
+**El cliente CLI** usa el mismo núcleo y el mismo sincronizador, con el estado en un archivo escrito con fsync, y reconoce la CA del clúster por su huella. Se usa en los experimentos y en los guiones de carga.
+
+**Ante su fallo.** Al volver, carga su estado y reenvía lo pendiente a cualquier servidor vivo.
+
+**Ante el fallo de su servidor.** Cambia a otro en unos 2 s y, si no queda ninguno, sigue trabajando sin conexión.
+
