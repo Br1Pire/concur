@@ -185,3 +185,28 @@ func TestMergingBothSidesOfAPartition(t *testing.T) {
 		}
 	}
 }
+
+// Las leyes de fusión de un CRDT (cap. 9): da igual el orden, la agrupación y repetir.
+func TestMergeLaws(t *testing.T) {
+	t.Parallel()
+	merge := func(x, y string) string {
+		d := newDevice(t, dave)
+		d.merge(x)
+		d.merge(y)
+		return d.state()
+	}
+	for seed := range seeds {
+		w := newWorld(t, seed)
+		w.run(80, w.devices)
+		a, b, c := w.devices[0].state(), w.devices[1].state(), w.devices[2].state()
+		if merge(a, b) != merge(b, a) {
+			t.Fatalf("semilla %d: no es conmutativa", seed)
+		}
+		if merge(merge(a, b), c) != merge(a, merge(b, c)) {
+			t.Fatalf("semilla %d: no es asociativa", seed)
+		}
+		if merge(a, a) != a {
+			t.Fatalf("semilla %d: no es idempotente", seed)
+		}
+	}
+}
