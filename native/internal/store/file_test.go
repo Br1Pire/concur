@@ -103,3 +103,20 @@ func TestWriteSaysWhenTheDiskFails(t *testing.T) {
 		}
 	}
 }
+
+// Antes de leer hay que llevar al disco lo que quedara pendiente, y /dev/null no admite fsync.
+func TestReadWaitsForTheDisk(t *testing.T) {
+	if _, err := read("/dev/null"); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("read en /dev/null da %v", err)
+	}
+}
+
+func TestReplaceLeavesOneLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	put(t, path, lines(t, "lo de antes", "más"))
+	put(t, path+".tmp", lines(t, "un intento anterior que no terminó, más largo que lo nuevo"))
+	size, err := replace(path, "nuevo")
+	if got := get(t, path); err != nil || !bytes.Equal(got, lines(t, "nuevo")) || size != int64(len(got)) {
+		t.Errorf("queda %q, que ocupa %d (%v)", got, size, err)
+	}
+}

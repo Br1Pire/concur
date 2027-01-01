@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // Todos los archivos están hechos de líneas, y cada una es un JSON con su suma de
@@ -36,7 +38,7 @@ type contents struct {
 // nadie ha contado con ella, se puede descartar. Una línea terminada cuya suma no cuadra es
 // otra cosa: lo que se guardó ha cambiado en el disco, y eso es un error.
 func read(path string) (c contents, err error) {
-	rest, err := os.ReadFile(path)
+	rest, err := readDisk(path)
 	if err != nil {
 		return c, err
 	}
@@ -55,6 +57,26 @@ func read(path string) (c contents, err error) {
 		rest = after
 	}
 	return c, nil
+}
+
+// readDisk lee lo que un archivo tiene en el disco. No basta con leerlo sin más, porque el
+// sistema responde con la copia que guarda en memoria, y ahí puede haber algo que no llegó al
+// disco: lo que escribió un proceso que cayó antes del fsync, o lo de un fsync que falló. Se
+// guarda lo que esté pendiente, se tira esa copia y se lee.
+func readDisk(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil {
+		return nil, err
+	}
+	const dontNeed = 4 // POSIX_FADV_DONTNEED
+	if _, _, errno := syscall.Syscall6(syscall.SYS_FADVISE64, f.Fd(), 0, 0, dontNeed, 0, 0); errno != 0 {
+		return nil, errno
+	}
+	return io.ReadAll(f)
 }
 
 // readOne deja en v el JSON de un archivo de una sola línea, y devuelve lo que ocupa.

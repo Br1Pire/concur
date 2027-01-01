@@ -39,8 +39,8 @@ type Store struct {
 
 // ErrDisk quiere decir que una escritura ha fallado. Desde entonces no se acepta nada, en
 // ninguna nota, hasta volver a abrir el directorio. Repetir la escritura no es seguro: después
-// de un fsync que falla, el siguiente puede decir que sí sin haber guardado nada. Lo que hay de
-// verdad en el disco solo se sabe leyéndolo.
+// de un fsync que falla, el siguiente puede decir que sí sin haber guardado nada. Al volver a
+// abrir se lee del disco, y se sabe qué hay de verdad.
 var ErrDisk = errors.New("no se puede escribir en el disco")
 
 // Node es la identidad de un servidor. La encarnación se crea con el directorio de datos. Si
@@ -118,6 +118,9 @@ func (s *Store) identify(id string) error {
 
 func (s *Store) loadNotes() error {
 	dir := filepath.Join(s.dir, "notes")
+	if err := syncDir(dir); err != nil { // puede que el proceso anterior cayera antes de hacerlo
+		return err
+	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
