@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -417,4 +419,33 @@ func TestAMalformedOperationDoesNotStopTheStore(t *testing.T) {
 		t.Errorf("se aceptan %v, %v", accepted, err)
 	}
 	n.apply(t, good)
+}
+
+// Las notas son independientes: cada una se puede escribir desde una goroutine distinta.
+func TestSeveralNotesAtOnce(t *testing.T) {
+	n := open(t, t.TempDir())
+	n.store.minLog = 2000
+	ops := newDevice(t, alice).insert(0, strings.Repeat("hola ", 20))
+	id := func(i int) string { return fmt.Sprintf("alice/%016x", i) }
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			n, err := n.store.Note(id(i))
+			for batch := range slices.Chunk(ops, 9) {
+				if err == nil {
+					_, err = n.Apply(batch)
+				}
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	s := n.restart(t).store
+	for i := range 8 {
+		if n, err := s.Note(id(i)); err != nil || n.Text() != strings.Repeat("hola ", 20) {
+			t.Errorf("la nota %d dice %q (%v)", i, n.Text(), err)
+		}
+	}
 }
