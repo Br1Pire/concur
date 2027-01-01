@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"concur/internal/api"
 	"concur/internal/note"
@@ -29,6 +34,7 @@ type node struct {
 	*Server
 	t   *testing.T
 	dir string
+	out *bytes.Buffer // el log
 }
 
 func newNode(t *testing.T) *node {
@@ -40,7 +46,8 @@ func newNode(t *testing.T) *node {
 	}
 	t.Cleanup(func() { s.Close() })
 	cluster := api.Cluster{Servers: []api.Server{{ID: "n1", URL: "http://127.0.0.1:8001"}}}
-	return &node{New(s, cluster), t, dir}
+	out := &bytes.Buffer{}
+	return &node{New(s, cluster, NewLog(out, s.Node)), t, dir, out}
 }
 
 // send envía una petición y devuelve el código y el cuerpo de la respuesta.
@@ -376,6 +383,9 @@ func TestWhenTheDiskFails(t *testing.T) {
 	if status, text := n.send("POST", "/v1/sync", "Bearer "+laptop, string(body)); status != 503 || text != `{"error":"storage"}` {
 		t.Errorf("responde %d %s", status, text)
 	}
+	if !strings.Contains(n.out.String(), `"event":"disk_failed"`) {
+		t.Errorf("el log no dice que ha fallado el disco:\n%s", n.out)
+	}
 	// Lo que había se sigue leyendo, y sin contar lo que no se pudo guardar.
 	if got := n.sync(phone, map[string]api.Update{}).Notes[noteID]; len(got.Ops) != 4 || got.Vector[laptop] != 4 {
 		t.Errorf("a quien lee se le responde %+v", got.State)
@@ -422,5 +432,97 @@ func TestManyClientsAtOnce(t *testing.T) {
 		if replica.Text() != strings.Repeat("x", clients*rounds) {
 			t.Errorf("el cliente %d tiene %d letras, y tenían que ser %d", i, len(replica.Text()), clients*rounds)
 		}
+	}
+}
+
+// events lee el log, comprueba que todas las líneas dicen de quién son, y devuelve las que
+// hablan de una operación.
+func (n *node) events(op string) []string {
+	n.t.Helper()
+	var found []string
+	for line := range strings.Lines(n.out.String()) {
+		var e struct{ Time, Event, Node, Incarnation string }
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			n.t.Fatal(err)
+		}
+		if at, err := time.Parse(time.RFC3339, e.Time); err != nil || at.Location() != time.UTC ||
+			e.Node != "n1" || e.Incarnation != n.store.Node.Incarnation {
+			n.t.Errorf("no se sabe de quién es, o cuándo: %s", line)
+		}
+		if strings.Contains(line, `"`+op+`"`) {
+			found = append(found, e.Event)
+		}
+	}
+	return found
+}
+
+func TestEachEditLeavesATrace(t *testing.T) {
+	n := newNode(t)
+	a := newNote(t, noteID)
+	request := one(noteID, note.Vector{}, write(t, a, laptop, 0, "ñ"))
+	n.sync(laptop, request)
+	n.sync(phone, map[string]api.Update{})
+	n.sync(laptop, request) // llega otra vez, y no se guarda otra vez (F9)
+	if got := n.events("1@" + laptop); !slices.Equal(got, []string{"client_sync", "ops_stored", "client_sync", "client_sync"}) {
+		t.Errorf("el rastro de la edición es %v\n%s", got, n.out)
+	}
+
+	// Preguntar sin que haya nada nuevo no se anota.
+	before := n.out.String()
+	n.sync(laptop, one(noteID, a.Vector(), nil))
+	n.sync(phone, one(noteID, a.Vector(), nil))
+	if after := n.out.String(); after != before {
+		t.Errorf("se ha anotado %s", after[len(before):])
+	}
+
+	// Lo que se rechaza sí, y también qué se da con una instantánea.
+	n.sync(bob, request)
+	kept, _ := n.store.Note(noteID)
+	kept.TrimLog(kept.Vector())
+	n.sync(phone, map[string]api.Update{})
+	for _, want := range []string{
+		`"client":"` + bob + `","note":"` + noteID + `","status":403,"received":["1@` + laptop + `"]}`,
+		`"client":"` + phone + `","note":"` + noteID + `","status":200,"received":[],"snapshot":{"` + laptop + `":1}}`,
+	} {
+		if !strings.Contains(n.out.String(), want) {
+			t.Errorf("no está %s en\n%s", want, n.out)
+		}
+	}
+	if strings.Contains(n.out.String(), "ñ") {
+		t.Errorf("el log dice lo que pone en la nota:\n%s", n.out)
+	}
+}
+
+// Aunque el programa falle por dentro, hay respuesta, y la conexión sigue abierta.
+func TestAFailureInsideIsAnswered(t *testing.T) {
+	n := newNode(t)
+	var opened atomic.Int32
+	srv := httptest.NewUnstartedServer(n)
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	n.store = nil
+	for range 3 {
+		r, _ := http.NewRequest("POST", srv.URL+"/v1/sync", strings.NewReader(`{"notes": {}}`))
+		r.Header.Set("Authorization", "Bearer "+laptop)
+		res, err := srv.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != 500 || string(body) != `{"error":"internal"}` {
+			t.Errorf("responde %d %s, %v", res.StatusCode, body, err)
+		}
+	}
+	if opened.Load() != 1 {
+		t.Errorf("se han abierto %d conexiones, y bastaba una", opened.Load())
+	}
+	if log := n.out.String(); strings.Count(log, `"event":"panic"`) != 3 || !strings.Contains(log, "sync.go:") {
+		t.Errorf("el log no dice dónde ha fallado:\n%s", log)
 	}
 }
