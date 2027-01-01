@@ -106,19 +106,25 @@ func write(path string, flag int, data []byte) error {
 }
 
 // replace deja en un archivo una sola línea, la de v, en lugar de lo que hubiera, y devuelve lo
-// que ocupa. Si el proceso cae a mitad, queda lo de antes o lo de ahora, nunca una mezcla.
+// que ocupa.
 func replace(path string, v any) (size int64, err error) {
 	line, err := appendLine(nil, v)
 	if err != nil {
 		return 0, err
 	}
-	if err := write(path+".tmp", os.O_TRUNC, line); err != nil {
-		return 0, err
+	return int64(len(line)), replaceAll(path, line)
+}
+
+// replaceAll deja data en un archivo, en lugar de lo que hubiera. Si el proceso cae a mitad,
+// queda lo de antes o lo de ahora, nunca una mezcla.
+func replaceAll(path string, data []byte) error {
+	if err := write(path+".tmp", os.O_TRUNC, data); err != nil {
+		return err
 	}
 	if err := os.Rename(path+".tmp", path); err != nil {
-		return 0, err
+		return err
 	}
-	return int64(len(line)), syncDir(filepath.Dir(path))
+	return syncDir(filepath.Dir(path))
 }
 
 // syncDir lleva al disco los nombres que hay en un directorio. El fsync de un archivo guarda

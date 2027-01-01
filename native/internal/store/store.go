@@ -1,6 +1,8 @@
 // Package store guarda en el disco lo que tiene un servidor y lo recupera al arrancar. Nada
 // cuenta como recibido hasta que está en el disco: por eso el vector de una nota dice lo que
 // este servidor tiene guardado de verdad, y los demás pueden contarlo como una copia.
+//
+// También lleva el diario de un dispositivo de la línea de comandos (Journal).
 package store
 
 import (
