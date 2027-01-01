@@ -166,29 +166,23 @@ func TestInvalidSnapshotsChangeNothing(t *testing.T) {
 	a.insert(0, "hola")
 	a.delete(1)
 	before := a.state()
-	const head = `{"vector": {"` + bob + `": 3}, "clock": 9, `
 	for name, text := range map[string]string{
-		"id mal escrito":                  head + `"text": [["1@bob", "x"]]}`,
-		"elemento vacío":                  head + `"text": [[]]}`,
-		"elemento de tres":                head + `"text": [["1@` + bob + `", "x", "y"]]}`,
-		"dos letras":                      head + `"text": [["1@` + bob + `", "xy"]]}`,
-		"letra vacía":                     head + `"text": [["1@` + bob + `", ""]]}`,
-		"rango al revés":                  head + `"text": [["3..2@` + bob + `"]]}`,
-		"rango desde cero":                head + `"text": [["0..2@` + bob + `"]]}`,
-		"rango sin principio":             head + `"text": [["..2@` + bob + `"]]}`,
-		"rango con letra":                 head + `"text": [["1..2@` + bob + `", "x"]]}`,
-		"más caracteres que el vector":    head + `"text": [["1..3@` + bob + `"], ["4@` + bob + `", "x"]]}`,
-		"rango enorme":                    head + `"text": [["1..999999999999999@` + bob + `"]]}`,
-		"autor que no está":               head + `"text": [["1@` + carol + `", "x"]]}`,
-		"id mayor que el reloj":           head + `"text": [["10@` + bob + `", "x"]]}`,
-		"dato sin valor":                  head + `"meta": {"trash": {"id": "1@` + bob + `"}}}`,
-		"dato posterior al reloj":         head + `"meta": {"trash": {"id": "10@` + bob + `", "value": true}}}`,
-		"espera mal formada":              head + `"waiting": [{"id": "2@` + bob + `", "seq": 2}]}`,
-		"espera que no está en el vector": head + `"waiting": [{"id": "5@` + bob + `", "seq": 4, "target": "1@` + carol + `"}]}`,
-		"espera posterior al reloj":       head + `"waiting": [{"id": "10@` + bob + `", "seq": 3, "target": "1@` + carol + `"}]}`,
+		"id mal escrito":       `"text": [["1@bob", "x"]]`,
+		"elemento vacío":       `"text": [[]]`,
+		"elemento de tres":     `"text": [["1@` + bob + `", "x", "y"]]`,
+		"dos letras":           `"text": [["1@` + bob + `", "xy"]]`,
+		"letra vacía":          `"text": [["1@` + bob + `", ""]]`,
+		"rango al revés":       `"text": [["3..2@` + bob + `"]]`,
+		"rango desde cero":     `"text": [["0..2@` + bob + `"]]`,
+		"rango sin principio":  `"text": [["..2@` + bob + `"]]`,
+		"rango con letra":      `"text": [["1..2@` + bob + `", "x"]]`,
+		"dato sin valor":       `"meta": {"trash": {"id": "1@` + bob + `"}}`,
+		"espera mal formada":   `"waiting": [{"id": "2@` + bob + `", "seq": 2}]`,
+		"espera sin contar":    `"waiting": [{"id": "5@` + bob + `", "seq": 4, "target": "1@` + carol + `"}]`,
+		"bien salvo la espera": `"text": [["1@` + bob + `", "x"]], "waiting": [{"seq": 2, "char": "y"}]`,
 	} {
 		var s Snapshot
-		err := json.Unmarshal([]byte(text), &s)
+		err := json.Unmarshal([]byte(`{"vector": {"`+bob+`": 3}, "clock": 9, `+text+`}`), &s)
 		if err == nil {
 			err = a.Merge(s)
 		}
@@ -199,4 +193,17 @@ func TestInvalidSnapshotsChangeNothing(t *testing.T) {
 			t.Fatalf("%s: cambia la nota", name)
 		}
 	}
+}
+
+// Aunque una instantánea traiga un carácter que su vector o su reloj no cuentan, no sale dos
+// veces al llegar su operación, y se puede escribir detrás.
+func TestCharactersThatTheSnapshotDoesNotCount(t *testing.T) {
+	x := Op{ID: ID{7, bob}, Seq: 1, Char: "x"}
+	a := newDevice(t, alice)
+	if err := a.Merge(Snapshot{Text: []Span{{7, x.ID, "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	a.receive(x)
+	a.insert(1, "y")
+	a.reads("xy")
 }

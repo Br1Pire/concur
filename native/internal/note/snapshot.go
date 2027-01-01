@@ -47,18 +47,24 @@ func (n *Note) Snapshot() Snapshot {
 // Merge junta la instantánea de otra réplica con lo que esta ya tiene. Queda lo mismo que si
 // se hubieran pasado las operaciones. Si la instantánea no es válida, no cambia nada.
 func (n *Note) Merge(s Snapshot) error {
-	if err := s.check(); err != nil {
-		return err
+	for _, op := range s.Waiting {
+		if op.check() != nil || op.Seq > s.Vector[op.ID.Author] {
+			return fmt.Errorf("operación en espera no válida: %+v", op)
+		}
 	}
+	for name, e := range s.Meta {
+		if e.Value == "" {
+			return fmt.Errorf("el dato %s no tiene valor", name)
+		}
+	}
+
 	var left ID
 	for _, span := range s.Text {
 		id := ID{span.First, span.Last.Author}
 		for ; id.Counter <= span.Last.Counter; id.Counter++ {
-			if n.byID[id] == nil {
-				// Su ancla puede estar más a la izquierda. Pero entre ella y él solo hay ids
-				// mayores que el suyo, que place saltaría: desde el de al lado se llega igual.
-				n.integrate(Op{ID: id, After: left, Char: span.Char})
-			}
+			// Su ancla puede estar más a la izquierda. Pero entre ella y él solo hay ids mayores
+			// que el suyo, que place saltaría, así que desde el de al lado se llega al mismo sitio.
+			n.integrate(Op{ID: id, After: left, Char: span.Char})
 			if span.Char == "" {
 				n.byID[id].erase()
 			}
@@ -66,7 +72,7 @@ func (n *Note) Merge(s Snapshot) error {
 		}
 	}
 	for name, e := range s.Meta {
-		n.write(name, e)
+		n.integrate(Op{ID: e.ID, Set: name, Value: e.Value})
 	}
 	for _, op := range s.Waiting {
 		if op.Seq > n.vector[op.ID.Author] {
@@ -80,30 +86,6 @@ func (n *Note) Merge(s Snapshot) error {
 		}
 	}
 	n.clock = max(n.clock, s.Clock)
-	return nil
-}
-
-// check mira que el vector y el reloj cuenten todo lo que trae la instantánea. Si no contaran
-// un carácter, su inserción se aplicaría otra vez al llegar, y saldría dos veces.
-func (s Snapshot) check() error {
-	chars := Vector{}
-	for _, span := range s.Text {
-		author := span.Last.Author
-		chars[author] += span.Last.Counter - span.First + 1
-		if chars[author] > s.Vector[author] || span.Last.Counter > s.Clock {
-			return fmt.Errorf("el vector o el reloj no cuentan %+v", span)
-		}
-	}
-	for name, e := range s.Meta {
-		if e.Value == "" || e.ID.Counter > s.Clock {
-			return fmt.Errorf("dato no válido: %s, %+v", name, e)
-		}
-	}
-	for _, op := range s.Waiting {
-		if op.check() != nil || op.Seq > s.Vector[op.ID.Author] || op.ID.Counter > s.Clock {
-			return fmt.Errorf("operación en espera no válida: %+v", op)
-		}
-	}
 	return nil
 }
 

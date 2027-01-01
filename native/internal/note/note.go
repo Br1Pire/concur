@@ -152,20 +152,20 @@ func (n *Note) Apply(op Op) (Result, error) {
 	}
 	n.vector[author] = op.Seq
 	n.log[author] = append(n.log[author], op)
-	// Regla de Lamport: lo que se escriba después tendrá un id mayor que todo lo visto.
-	n.clock = max(n.clock, op.ID.Counter)
 	return n.integrate(op), nil
 }
 
 // integrate lleva una operación aceptada al estado de la nota o, si falta el carácter del que
 // depende, la deja esperando.
 func (n *Note) integrate(op Op) Result {
+	// Regla de Lamport: lo que se escriba después tendrá un id mayor que todo lo visto.
+	n.clock = max(n.clock, op.ID.Counter)
 	if need := op.needs(); n.byID[need] == nil {
 		n.waiting[need] = append(n.waiting[need], op)
 		return Waiting
 	}
-	// Con una cola y no con recursión: en el navegador, una cadena de 20 000 operaciones en
-	// espera desbordaría la pila.
+	// Con una cola y no con recursión: en WebAssembly, una cadena de 20 000 operaciones en
+	// espera desborda la pila.
 	for ready := []Op{op}; len(ready) > 0; {
 		op, ready = ready[0], ready[1:]
 		switch {
@@ -187,6 +187,9 @@ func (n *Note) integrate(op Op) Result {
 // la vez en el mismo sitio: los de id mayor se saltan, junto con lo que cuelga de ellos. Los
 // ids son iguales en todas las réplicas, así que el orden también.
 func (n *Note) place(op Op) {
+	if n.byID[op.ID] != nil {
+		return // ya está
+	}
 	left := n.byID[op.After]
 	for left.next != nil && left.next.id.Compare(op.ID) > 0 {
 		left = left.next
