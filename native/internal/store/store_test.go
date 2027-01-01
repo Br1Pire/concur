@@ -130,6 +130,9 @@ func TestNotesSurviveARestart(t *testing.T) {
 	if state(t, again) != state(t, n) {
 		t.Errorf("antes:\n%s\ndespués:\n%s", state(t, n), state(t, again))
 	}
+	if again.inSnapshot != nil {
+		t.Error("se ha hecho una instantánea con el log tan corto")
+	}
 	if got := again.Waiting(); !slices.Equal(got, waiting) {
 		t.Errorf("esperan %v", got)
 	}
@@ -166,25 +169,48 @@ func TestALogCutAnywhere(t *testing.T) {
 	}
 }
 
+// Si una operación con un hueco delante llegara al log, el servidor no volvería a arrancar.
+func TestOnlyWhatIsAcceptedIsWritten(t *testing.T) {
+	n := open(t, t.TempDir())
+	ops := newDevice(t, alice).insert(0, "hola")
+	n.apply(t, ops[:1])
+	// Una repetida, la que toca y una que deja un hueco.
+	accepted, err := n.Apply([]note.Op{ops[0], ops[1], ops[3]})
+	if err != nil || !slices.Equal(accepted, ops[1:2]) {
+		t.Errorf("se aceptan %v, %v", accepted, err)
+	}
+	if got := get(t, n.path+".log"); !bytes.Equal(got, lines(t, ops[0], ops[1])) {
+		t.Errorf("el log es\n%s", got)
+	}
+}
+
 func TestTheLogIsTrimmed(t *testing.T) {
 	n := open(t, t.TempDir())
 	n.store.minLog = 1000
 	a := newDevice(t, alice)
-	largest := int64(0)
+	var largest, logged, snapshots int64
 	for range 200 {
-		n.apply(t, a.insert(0, "hola"))
-		n.apply(t, a.delete(1, 2))
-		if size := int64(len(get(t, n.path+".log"))); size != n.logSize {
-			t.Fatalf("el log ocupa %d bytes, y se cuentan %d", size, n.logSize)
+		for _, ops := range [][]note.Op{a.insert(0, "hola"), a.delete(1, 2)} {
+			before, snapshot := n.logSize, n.snapshotSize
+			n.apply(t, ops)
+			if size := int64(len(get(t, n.path+".log"))); size != n.logSize {
+				t.Fatalf("el log ocupa %d bytes, y se cuentan %d", size, n.logSize)
+			}
+			if n.snapshotSize != snapshot {
+				before, snapshots = 0, snapshots+n.snapshotSize
+			}
+			logged += n.logSize - before
+			largest = max(largest, n.logSize)
 		}
-		largest = max(largest, n.logSize)
 	}
-	// Son 1200 operaciones, de más de 80 bytes cada una.
-	if snapshot := n.snapshotSize; snapshot < 1000 || largest > 2*snapshot {
-		t.Errorf("la instantánea ocupa %d bytes, y el log ha llegado a %d", snapshot, largest)
+	t.Logf("%d bytes en el log y %d en instantáneas; la última ocupa %d", logged, snapshots, n.snapshotSize)
+	// El disco que se usa va con el tamaño de la nota, no con su historia. Y a cambio no se
+	// escribe mucho más.
+	if largest > 2*n.snapshotSize {
+		t.Errorf("la instantánea ocupa %d bytes, y el log ha llegado a %d", n.snapshotSize, largest)
 	}
-	if got := state(t, n.restart(t)); got != state(t, a) {
-		t.Errorf("después de volver queda\n%s\ny el dispositivo tiene\n%s", got, state(t, a))
+	if snapshots > 2*logged {
+		t.Errorf("en el log se han escrito %d bytes, y en instantáneas, %d", logged, snapshots)
 	}
 
 	// A quien va poco atrasado se le envía lo que le falta. A quien empieza de cero, ya no.
@@ -198,6 +224,15 @@ func TestTheLogIsTrimmed(t *testing.T) {
 	}
 	if _, err := n.Missing(note.Vector{}); err != note.ErrNotInLog {
 		t.Errorf("a quien empieza de cero: %v", err)
+	}
+
+	n.apply(t, a.insert(0, "fin"))
+	again := n.restart(t)
+	if got := state(t, again); got != state(t, a) {
+		t.Errorf("después de volver queda\n%s\ny el dispositivo tiene\n%s", got, state(t, a))
+	}
+	if again.logSize != n.logSize || again.snapshotSize != n.snapshotSize {
+		t.Errorf("después de volver, el log cuenta %d bytes y la instantánea %d", again.logSize, again.snapshotSize)
 	}
 }
 
@@ -310,23 +345,46 @@ func randomHistory(t *testing.T, rng *rand.Rand, trims, waited *atomic.Int64) {
 	check()
 }
 
-func TestADamagedLogIsNotOpened(t *testing.T) {
+// Si falta o ha cambiado algo de lo guardado, el servidor no arranca. Con un vector que dijera
+// menos de lo que confirmó, los demás contarían una copia que ya no existe.
+func TestADamagedDirectoryIsNotOpened(t *testing.T) {
 	n := open(t, t.TempDir())
-	n.apply(t, newDevice(t, alice).insert(0, "sol"))
+	a := newDevice(t, alice)
+	n.apply(t, a.insert(0, "hola"))
+	if err := n.compact(); err != nil {
+		t.Fatal(err)
+	}
+	n.apply(t, a.insert(0, "sol"))
 	n.store.Close()
-	log := bytes.SplitAfter(get(t, n.path+".log"), []byte("\n"))
+
+	node, snapshot, log := n.store.dir+"/node", n.path+".snapshot", n.path+".log"
+	entire := map[string][]byte{node: get(t, node), snapshot: get(t, snapshot), log: get(t, log)}
+	ops := bytes.SplitAfter(entire[log], []byte("\n"))
 	for _, bad := range []struct {
-		log  []byte
+		path string
+		data []byte // nil si el archivo ya no está
 		want string
 	}{
-		{slices.Concat(log[0], bytes.Replace(log[1], []byte(`"o"`), []byte(`"a"`), 1), log[2]), "la línea 2 está dañada"},
-		{slices.Concat(log[0], log[2]), "línea 2: falta la operación 2 de " + alice},
-		{lines(t, "hola"), "línea 1: json"},
+		{log, slices.Concat(ops[0], bytes.Replace(ops[1], []byte(`"o"`), []byte(`"a"`), 1), ops[2]), "la línea 2 está dañada"},
+		{log, slices.Concat(ops[0], ops[2]), "línea 2: falta la operación 6 de " + alice},
+		{log, lines(t, "hola"), "línea 1: json"},
+		{log, lines(t, note.Op{ID: note.ID{Counter: 9, Author: bob}, Seq: 1}), "línea 1: se inserta un solo carácter"},
+		{log, nil, "no such file"},
+		{snapshot, entire[snapshot][:20], "está dañado"},
+		{snapshot, slices.Concat(entire[snapshot], entire[snapshot]), "está dañado"},
+		{snapshot, slices.Concat(entire[snapshot], ops[0][:20]), "está dañado"},
+		{snapshot, lines(t, "hola"), "json"},
+		{snapshot, nil, "línea 1: falta la operación 4 de " + alice},
+		{node, entire[node][:20], "está dañado"},
 	} {
-		put(t, n.path+".log", bad.log)
-		if _, err := Open(n.store.dir, "n1"); err == nil || !strings.Contains(err.Error(), bad.want) {
-			t.Errorf("se esperaba %q, y sale %v", bad.want, err)
+		os.Remove(bad.path)
+		if bad.data != nil {
+			put(t, bad.path, bad.data)
 		}
+		if _, err := Open(n.store.dir, "n1"); err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%s: se esperaba %q, y sale %v", bad.path, bad.want, err)
+		}
+		put(t, bad.path, entire[bad.path])
 	}
 }
 
