@@ -192,8 +192,11 @@ están en [docs/EXPERIMENTOS.md](docs/EXPERIMENTOS.md) y `docs/experimentos/`.
 
 - `internal/note`: el núcleo de réplica, que guarda el texto y los datos de una nota y hace que todas
   sus copias converjan. No usa red, disco ni reloj.
+- `internal/store`: el almacén durable, que guarda las notas en el disco antes de aceptar cada cambio y
+  las recupera al arrancar.
 - `internal/api`: la base de la comunicación por HTTP.
 - `cmd/playground`: una página de prueba con el núcleo dentro del navegador.
+- `cmd/writer`: un programa que escribe sin parar, para matarlo y ver que no se pierde nada.
 
 Necesita Linux, Go 1.27 y un compilador de C, que usa el detector de carreras
 (`sudo apt install build-essential`):
@@ -202,10 +205,16 @@ Necesita Linux, Go 1.27 y un compilador de C, que usa el detector de carreras
 cd native
 go test -race ./...
 go run ./cmd/playground    # y abrir http://localhost:8090
+go run ./cmd/writer ~/prueba
 ```
 
 En la página hay dos réplicas de la misma nota. Se escribe en las dos a la vez, se pulsa el botón
 para que se pasen las operaciones, y las dos quedan con el mismo texto.
+
+`writer` va diciendo cuántas operaciones tiene guardadas. Si se mata desde otra terminal con
+`pkill -9 writer` y se vuelve a arrancar con el mismo directorio, tiene que encontrar, como mínimo,
+las últimas que dijo. Un test hace lo mismo en momentos al azar, y se le puede pedir que lo repita
+más veces: `go test ./cmd/writer -v -kills 250` son mil muertes.
 
 Uno de los tests aplica operaciones hechas con el núcleo del prototipo y comprueba que sale el mismo
 texto. Para hacer otras, desde la raíz del repositorio: `python scripts/phase1_cases.py`.
