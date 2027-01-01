@@ -38,7 +38,7 @@ func (e *element) erase() { e.char, e.deleted = 0, true }
 
 // New crea una réplica vacía de la nota con ese id.
 func New(id string) (*Note, error) {
-	if !validName.MatchString(id) {
+	if !ValidName(id) {
 		return nil, fmt.Errorf("id de nota no válido: %q", id)
 	}
 	owner, _, _ := strings.Cut(id, "/")
@@ -114,7 +114,7 @@ func (n *Note) left(i int) *element {
 
 // edit numera una edición hecha en este dispositivo y la aplica como cualquier otra.
 func (n *Note) edit(author string, op Op) (Op, error) {
-	if !validName.MatchString(author) {
+	if !ValidName(author) {
 		return Op{}, fmt.Errorf("autor no válido: %q", author)
 	}
 	op.ID = ID{n.clock + 1, author}

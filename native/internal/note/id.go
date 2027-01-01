@@ -30,6 +30,9 @@ var (
 	validName = regexp.MustCompile(`^` + nameFormat + `$`)
 )
 
+// ValidName dice si s tiene la forma de un autor o de una nota, que es la misma.
+func ValidName(s string) bool { return validName.MatchString(s) }
+
 // ParseID lee un id, y solo acepta los que tienen la forma del contrato.
 func ParseID(s string) (ID, error) {
 	m := validID.FindStringSubmatch(s)
