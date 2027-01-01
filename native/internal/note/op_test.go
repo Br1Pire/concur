@@ -13,6 +13,7 @@ const (
 	alice = "alice/7f3a000000000000"
 	bob   = "bob/c2e1000000000000"
 	carol = "carol/0b2d000000000000"
+	dave  = "dave/5e9a000000000000"
 )
 
 func TestIDsAreOrderedByCounterThenAuthor(t *testing.T) {
