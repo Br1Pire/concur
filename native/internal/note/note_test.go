@@ -146,8 +146,14 @@ func TestInvalidEditsChangeNothing(t *testing.T) {
 
 func TestMalformedOperationsAreNotAccepted(t *testing.T) {
 	d := newDevice(t, alice)
-	if _, err := d.Apply(Op{ID: ID{1, bob}, Seq: 1}); err == nil || len(d.Vector()) > 0 {
+	good, bad := d.insert(0, "a")[0], Op{ID: ID{1, bob}, Seq: 1}
+	d = newDevice(t, carol)
+	if _, err := d.Apply(bad); err == nil || len(d.Vector()) > 0 {
 		t.Errorf("error %v, vector %v", err, d.Vector())
+	}
+	// Una mal formada estropea el lote entero.
+	if ops, err := d.Acceptable([]Op{good, bad}); err == nil || len(ops) > 0 {
+		t.Errorf("error %v, se aceptarían %v", err, ops)
 	}
 }
 

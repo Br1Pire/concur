@@ -135,6 +135,41 @@ func TestRandomHistoriesConverge(t *testing.T) {
 	}
 }
 
+func TestAcceptableIsWhatApplyAccepts(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds {
+		w := newWorld(t, seed)
+		w.run(80, w.devices)
+		// Llegan por lotes, repetidas y algunas cambiadas de sitio.
+		ops := slices.Repeat(w.all(), 5)
+		for i := range len(ops) - 1 {
+			if w.rng.IntN(10) == 0 {
+				ops[i], ops[i+1] = ops[i+1], ops[i]
+			}
+		}
+		d := newDevice(t, dave)
+		for batch := range slices.Chunk(ops, 9) {
+			before := d.state()
+			acceptable, err := d.Acceptable(batch)
+			if err != nil || d.state() != before {
+				t.Fatalf("semilla %d: error %v, o ha cambiado la nota", seed, err)
+			}
+			var accepted []Op
+			for _, op := range batch {
+				if result := d.receive(op); result == Applied || result == Waiting {
+					accepted = append(accepted, op)
+				}
+			}
+			if !slices.Equal(acceptable, accepted) {
+				t.Fatalf("semilla %d: se iban a aceptar %v y se aceptan %v", seed, acceptable, accepted)
+			}
+		}
+		if n := len(d.missing(Vector{})); 2*n < len(w.all()) {
+			t.Fatalf("semilla %d: solo se aceptan %d de %d, y así se prueba poco", seed, n, len(w.all()))
+		}
+	}
+}
+
 func TestSnapshotPlusTheRestOfTheOperations(t *testing.T) {
 	t.Parallel()
 	for seed := range seeds {

@@ -155,6 +155,23 @@ func (n *Note) Apply(op Op) (Result, error) {
 	return n.integrate(op), nil
 }
 
+// Acceptable devuelve las operaciones de ops que Apply aceptaría ahora, en ese orden, sin
+// cambiar nada. Un servidor las guarda en el disco antes de aplicarlas.
+func (n *Note) Acceptable(ops []Op) ([]Op, error) {
+	var accepted []Op
+	vector := n.Vector()
+	for _, op := range ops {
+		if err := op.check(); err != nil {
+			return nil, err
+		}
+		if author := op.ID.Author; op.Seq == vector[author]+1 {
+			vector[author]++
+			accepted = append(accepted, op)
+		}
+	}
+	return accepted, nil
+}
+
 // integrate lleva una operación aceptada al estado de la nota o, si falta el carácter del que
 // depende, la deja esperando.
 func (n *Note) integrate(op Op) Result {
