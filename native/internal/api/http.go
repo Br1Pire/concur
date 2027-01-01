@@ -9,9 +9,9 @@ import (
 
 // NewServer prepara un servidor HTTP que responde con h.
 func NewServer(h http.Handler) *http.Server {
-	// Solo HTTP/1.1. Si no se dice nada, sobre TLS se acaba usando HTTP/2, que lleva todas
-	// las peticiones de un cliente por una sola conexión: un paquete perdido las retrasa a
-	// todas, también a los latidos.
+	// Solo HTTP/1.1, para que todos los clientes se comporten igual. Si no se dice nada, un
+	// navegador usa HTTP/2, que lleva todas sus peticiones al servidor por una sola conexión,
+	// y ahí un paquete perdido las retrasa a todas.
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	return &http.Server{Handler: h, Protocols: protocols}
