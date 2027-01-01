@@ -54,24 +54,47 @@ func New(id string) (*Note, error) {
 	}, nil
 }
 
-// Insert escribe char en la posición i del texto visible y devuelve la operación.
-func (n *Note) Insert(author string, i int, char string) (Op, error) {
+// Insert escribe text en la posición i del texto visible y devuelve las operaciones, una por
+// carácter.
+func (n *Note) Insert(author string, i int, text string) ([]Op, error) {
 	left := n.left(i)
 	if left == nil {
-		return Op{}, fmt.Errorf("no existe la posición %d", i)
+		return nil, fmt.Errorf("no existe la posición %d", i)
 	}
-	// La operación dice detrás de qué carácter va, no en qué posición: las posiciones cambian
+	// Una operación dice detrás de qué carácter va, no en qué posición: las posiciones cambian
 	// según lo que haya llegado a cada réplica, y los ids no.
-	return n.edit(author, Op{After: left.id, Char: char})
+	after := left.id
+	var ops []Op
+	for _, char := range text {
+		op, err := n.edit(author, Op{After: after, Char: string(char)})
+		if err != nil {
+			return ops, err
+		}
+		ops = append(ops, op)
+		after = op.ID
+	}
+	return ops, nil
 }
 
-// Delete borra el carácter de la posición i del texto visible y devuelve la operación.
-func (n *Note) Delete(author string, i int) (Op, error) {
-	e := n.left(i + 1)
-	if i < 0 || e == nil {
-		return Op{}, fmt.Errorf("no existe la posición %d", i)
+// Delete borra count caracteres del texto visible a partir de la posición i y devuelve las
+// operaciones, una por carácter.
+func (n *Note) Delete(author string, i, count int) ([]Op, error) {
+	left := n.left(i)
+	if left == nil || count < 0 || n.left(i+count) == nil {
+		return nil, fmt.Errorf("no hay %d caracteres en la posición %d", count, i)
 	}
-	return n.edit(author, Op{Target: e.id})
+	var ops []Op
+	for e := left.next; len(ops) < count; e = e.next {
+		if e.deleted {
+			continue
+		}
+		op, err := n.edit(author, Op{Target: e.id})
+		if err != nil {
+			return ops, err
+		}
+		ops = append(ops, op)
+	}
+	return ops, nil
 }
 
 // left devuelve lo que queda a la izquierda de la posición i: el carácter visible anterior o,

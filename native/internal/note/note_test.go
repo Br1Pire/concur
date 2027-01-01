@@ -26,28 +26,23 @@ func newDevice(t *testing.T, author string) device {
 	return device{n, t, author}
 }
 
-// insert escribe text a partir de la posición i, letra a letra.
 func (d device) insert(i int, text string) []Op {
 	d.t.Helper()
-	var ops []Op
-	for _, char := range text {
-		op, err := d.Insert(d.author, i, string(char))
-		if err != nil {
-			d.t.Fatal(err)
-		}
-		ops = append(ops, op)
-		i++
+	ops, err := d.Insert(d.author, i, text)
+	if err != nil {
+		d.t.Fatal(err)
 	}
 	return ops
 }
 
+// delete borra un solo carácter.
 func (d device) delete(i int) Op {
 	d.t.Helper()
-	op, err := d.Delete(d.author, i)
+	ops, err := d.Delete(d.author, i, 1)
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	return op
+	return ops[0]
 }
 
 // receive entrega operaciones al dispositivo y devuelve qué pasó con la última.
@@ -103,8 +98,12 @@ func TestEditing(t *testing.T) {
 	d.reads("¡hola!")
 	d.delete(2)
 	d.reads("¡hla!")
-	d.insert(3, "X") // las posiciones cuentan solo lo que se ve
-	d.reads("¡hlXa!")
+	d.insert(3, "XY") // las posiciones cuentan solo lo que se ve
+	d.reads("¡hlXYa!")
+	if ops, err := d.Delete(alice, 1, 3); err != nil || len(ops) != 3 { // con la marca en medio
+		t.Errorf("borrar tres da %+v, %v", ops, err)
+	}
+	d.reads("¡Ya!")
 }
 
 func TestOperationsPointToCharactersNotToPositions(t *testing.T) {
@@ -125,17 +124,17 @@ func TestOperationsPointToCharactersNotToPositions(t *testing.T) {
 func TestInvalidEditsChangeNothing(t *testing.T) {
 	d := newDevice(t, alice)
 	d.insert(0, "a")
-	for name, edit := range map[string]func() (Op, error){
-		"insertar después del final":   func() (Op, error) { return d.Insert(alice, 2, "x") },
-		"insertar antes del principio": func() (Op, error) { return d.Insert(alice, -1, "x") },
-		"insertar dos letras":          func() (Op, error) { return d.Insert(alice, 0, "xy") },
-		"insertar nada":                func() (Op, error) { return d.Insert(alice, 0, "") },
-		"insertar sin dispositivo":     func() (Op, error) { return d.Insert("alice", 0, "x") },
-		"borrar después del final":     func() (Op, error) { return d.Delete(alice, 1) },
-		"borrar antes del principio":   func() (Op, error) { return d.Delete(alice, -1) },
+	for name, edit := range map[string]func() ([]Op, error){
+		"insertar después del final":   func() ([]Op, error) { return d.Insert(alice, 2, "x") },
+		"insertar antes del principio": func() ([]Op, error) { return d.Insert(alice, -1, "x") },
+		"insertar sin dispositivo":     func() ([]Op, error) { return d.Insert("alice", 0, "x") },
+		"borrar más de lo que hay":     func() ([]Op, error) { return d.Delete(alice, 0, 2) },
+		"borrar después del final":     func() ([]Op, error) { return d.Delete(alice, 1, 1) },
+		"borrar antes del principio":   func() ([]Op, error) { return d.Delete(alice, -1, 1) },
+		"borrar hacia atrás":           func() ([]Op, error) { return d.Delete(alice, 1, -1) },
 	} {
-		if op, err := edit(); err == nil {
-			t.Errorf("%s: no da error, y sale %+v", name, op)
+		if ops, err := edit(); err == nil || len(ops) > 0 {
+			t.Errorf("%s: sale %+v, %v", name, ops, err)
 		}
 	}
 	d.reads("a")
