@@ -95,7 +95,7 @@ func TestWriteSaysWhenTheDiskFails(t *testing.T) {
 		if err := write(path, os.O_APPEND, []byte("x")); !errors.Is(err, want) {
 			t.Errorf("write en %s da %v", device, err)
 		}
-		if err := replace(path, []byte("x")); !errors.Is(err, want) {
+		if _, err := replace(path, "x"); !errors.Is(err, want) {
 			t.Errorf("replace en %s da %v", device, err)
 		}
 		if target, err := os.Readlink(path); target != device {

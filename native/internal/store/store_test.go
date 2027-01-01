@@ -3,10 +3,12 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"concur/internal/note"
@@ -63,17 +65,25 @@ func (d device) all() []note.Op {
 }
 
 // open arranca un servidor sobre dir y devuelve su nota.
-func open(t *testing.T, dir string) (*Store, *Note) {
+func open(t *testing.T, dir string) *Note {
 	t.Helper()
-	s, err := Open(dir)
+	s, err := Open(dir, "n1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { s.Close() })
 	n, err := s.Note(noteID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, n
+	return n
+}
+
+// restart para el servidor de n y lo vuelve a arrancar.
+func (n *Note) restart(t *testing.T) *Note {
+	t.Helper()
+	n.store.Close()
+	return open(t, n.store.dir)
 }
 
 // apply espera que el servidor acepte todas las operaciones.
@@ -95,8 +105,7 @@ func state(t *testing.T, n interface{ Snapshot() note.Snapshot }) string {
 }
 
 func TestNotesSurviveARestart(t *testing.T) {
-	dir := t.TempDir()
-	_, n := open(t, dir)
+	n := open(t, t.TempDir())
 	a, b := newDevice(t, alice), newDevice(t, bob)
 	n.apply(t, a.insert(0, "hola"))
 	n.apply(t, a.delete(1, 2))
@@ -113,7 +122,7 @@ func TestNotesSurviveARestart(t *testing.T) {
 	waiting := b.insert(3, "!")
 	n.apply(t, waiting)
 
-	_, again := open(t, dir)
+	again := n.restart(t)
 	if state(t, again) != state(t, n) {
 		t.Errorf("antes:\n%s\ndespués:\n%s", state(t, n), state(t, again))
 	}
@@ -129,35 +138,33 @@ func TestNotesSurviveARestart(t *testing.T) {
 // Una caída puede cortar en cualquier byte lo último que se estaba escribiendo. Lo anterior
 // sigue ahí, y se puede seguir escribiendo.
 func TestALogCutAnywhere(t *testing.T) {
-	dir := t.TempDir()
-	_, n := open(t, dir)
+	n := open(t, t.TempDir())
 	ops := newDevice(t, alice).insert(0, "sol")
 	n.apply(t, ops)
 	log := get(t, n.path+".log")
 	for size := range len(log) + 1 {
 		put(t, n.path+".log", log[:size])
-		s, cut := open(t, dir)
-		if whole := cut.logSize == int64(size); whole != (len(s.Torn) == 0) {
-			t.Fatalf("con %d bytes, hay cosas a medio escribir en %v", size, s.Torn)
+		n = n.restart(t)
+		if whole := n.logSize == int64(size); whole != (len(n.store.Torn) == 0) {
+			t.Fatalf("con %d bytes, hay cosas a medio escribir en %v", size, n.store.Torn)
 		}
-		known := cut.Vector()[alice]
-		if got, want := cut.Text(), "sol"[:known]; got != want {
+		known := n.Vector()[alice]
+		if got, want := n.Text(), "sol"[:known]; got != want {
 			t.Fatalf("con %d bytes se lee %q y no %q", size, got, want)
 		}
 		// Quien escribe vuelve a enviar lo que no le confirmaron, y se acepta solo lo que falta.
-		if accepted, err := cut.Apply(ops); err != nil || len(accepted) != len(ops)-known {
+		if accepted, err := n.Apply(ops); err != nil || len(accepted) != len(ops)-known {
 			t.Fatalf("con %d bytes se aceptan %v, %v", size, accepted, err)
 		}
-		if _, again := open(t, dir); again.Text() != "sol" {
-			t.Fatalf("con %d bytes y lo que faltaba se lee %q", size, again.Text())
+		if n = n.restart(t); n.Text() != "sol" {
+			t.Fatalf("con %d bytes y lo que faltaba se lee %q", size, n.Text())
 		}
 	}
 }
 
 func TestTheLogIsTrimmed(t *testing.T) {
-	dir := t.TempDir()
-	s, n := open(t, dir)
-	s.minLog = 1000
+	n := open(t, t.TempDir())
+	n.store.minLog = 1000
 	a := newDevice(t, alice)
 	largest := int64(0)
 	for range 200 {
@@ -172,9 +179,8 @@ func TestTheLogIsTrimmed(t *testing.T) {
 	if snapshot := n.snapshotSize; snapshot < 1000 || largest > 2*snapshot {
 		t.Errorf("la instantánea ocupa %d bytes, y el log ha llegado a %d", snapshot, largest)
 	}
-	_, again := open(t, dir)
-	if state(t, again) != state(t, a) {
-		t.Errorf("después de volver queda\n%s\ny el dispositivo tiene\n%s", state(t, again), state(t, a))
+	if got := state(t, n.restart(t)); got != state(t, a) {
+		t.Errorf("después de volver queda\n%s\ny el dispositivo tiene\n%s", got, state(t, a))
 	}
 
 	// A quien va poco atrasado se le envía lo que le falta. A quien empieza de cero, ya no.
@@ -194,8 +200,7 @@ func TestTheLogIsTrimmed(t *testing.T) {
 // Una caída puede pillar la instantánea a medias. En cada paso, lo que hay en el disco basta
 // para rehacer la nota.
 func TestCrashWhileTrimming(t *testing.T) {
-	dir := t.TempDir()
-	_, n := open(t, dir)
+	n := open(t, t.TempDir())
 	a := newDevice(t, alice)
 	n.apply(t, a.insert(0, "hola"))
 	if err := n.compact(); err != nil {
@@ -225,16 +230,16 @@ func TestCrashWhileTrimming(t *testing.T) {
 		if step.tmp != nil {
 			put(t, n.path+".snapshot.tmp", step.tmp)
 		}
-		_, again := open(t, dir)
-		if got := state(t, again); got != want {
+		n = n.restart(t)
+		if got := state(t, n); got != want {
 			t.Errorf("%s: queda\n%s\ny tenía que quedar\n%s", step.name, got, want)
 		}
 		if _, err := os.Stat(n.path + ".snapshot.tmp"); !os.IsNotExist(err) {
 			t.Errorf("%s: el archivo temporal sigue ahí (%v)", step.name, err)
 		}
-		again.apply(t, next)
-		if _, again = open(t, dir); again.Text() != "Hola mundo" {
-			t.Errorf("%s: después se lee %q", step.name, again.Text())
+		n.apply(t, next)
+		if n = n.restart(t); n.Text() != "Hola mundo" {
+			t.Errorf("%s: después se lee %q", step.name, n.Text())
 		}
 	}
 }
@@ -246,8 +251,7 @@ func TestRandomHistoryWithRestarts(t *testing.T) {
 	trims, waited := 0, 0
 	for seed := range 20 {
 		rng := rand.New(rand.NewPCG(uint64(seed), 0))
-		dir := t.TempDir()
-		_, n := open(t, dir)
+		n := open(t, t.TempDir())
 		memory := newDevice(t, alice)
 		devices := []device{newDevice(t, alice), newDevice(t, bob)}
 		made := make([][]note.Op, 2)
@@ -280,7 +284,7 @@ func TestRandomHistoryWithRestarts(t *testing.T) {
 			default:
 				check()
 				waited += len(n.Waiting())
-				_, n = open(t, dir)
+				n = n.restart(t)
 				n.store.minLog = 300
 				if n.inSnapshot != nil {
 					trims++
@@ -296,9 +300,9 @@ func TestRandomHistoryWithRestarts(t *testing.T) {
 }
 
 func TestADamagedLogIsNotOpened(t *testing.T) {
-	dir := t.TempDir()
-	_, n := open(t, dir)
+	n := open(t, t.TempDir())
 	n.apply(t, newDevice(t, alice).insert(0, "sol"))
+	n.store.Close()
 	log := bytes.SplitAfter(get(t, n.path+".log"), []byte("\n"))
 	for _, bad := range []struct {
 		log  []byte
@@ -309,8 +313,44 @@ func TestADamagedLogIsNotOpened(t *testing.T) {
 		{lines(t, "hola"), "línea 1: json"},
 	} {
 		put(t, n.path+".log", bad.log)
-		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), bad.want) {
+		if _, err := Open(n.store.dir, "n1"); err == nil || !strings.Contains(err.Error(), bad.want) {
 			t.Errorf("se esperaba %q, y sale %v", bad.want, err)
 		}
 	}
+}
+
+func TestIdentity(t *testing.T) {
+	n := open(t, t.TempDir())
+	node := n.store.Node
+	if node.ID != "n1" || len(node.Incarnation) != 16 {
+		t.Errorf("la identidad es %+v", node)
+	}
+	n = n.restart(t)
+	if n.store.Node != node {
+		t.Errorf("era %+v, y al volver con su disco es %+v", node, n.store.Node)
+	}
+	if other := open(t, t.TempDir()); other.store.Node.Incarnation == node.Incarnation {
+		t.Error("sin su disco vuelve con la misma encarnación")
+	}
+
+	n.store.Close()
+	if _, err := Open(n.store.dir, "n2"); err == nil {
+		t.Error("el directorio de n1 sirve para n2")
+	}
+	node.Version++
+	if _, err := replace(n.store.dir+"/node", node); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(n.store.dir, "n1"); err == nil {
+		t.Error("se abre un formato que no se conoce")
+	}
+}
+
+// Para el sistema, abrir dos veces desde aquí es como abrir desde dos procesos.
+func TestOnlyOneProcessUsesTheDirectory(t *testing.T) {
+	n := open(t, t.TempDir())
+	if _, err := Open(n.store.dir, "n1"); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Errorf("mientras está abierto: %v", err)
+	}
+	n.restart(t)
 }

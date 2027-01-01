@@ -72,11 +72,8 @@ func (n *Note) save(ops []note.Op) (err error) {
 // operaciones no cambia nada.
 func (n *Note) compact() error {
 	s := n.Snapshot()
-	line, err := appendLine(nil, s)
+	size, err := replace(n.path+".snapshot", s)
 	if err != nil {
-		return err
-	}
-	if err := replace(n.path+".snapshot", line); err != nil {
 		return err
 	}
 	if err := os.Truncate(n.path+".log", 0); err != nil {
@@ -85,7 +82,7 @@ func (n *Note) compact() error {
 	// En memoria se dejan las posteriores a la instantánea anterior. Así, a quien va poco
 	// atrasado se le envían operaciones y no la nota entera.
 	n.TrimLog(n.inSnapshot)
-	n.inSnapshot, n.snapshotSize, n.logSize = s.Vector, int64(len(line)), 0
+	n.inSnapshot, n.snapshotSize, n.logSize = s.Vector, size, 0
 	return nil
 }
 
