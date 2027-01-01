@@ -16,8 +16,12 @@ tema P15: editor colaborativo offline distribuido.
 ## Estado
 
 **Fase 1 completa:** prototipo sobre Ray Core 2.58.0, con contrato de comportamiento,
-diagrama de arquitectura, mapa de dependencias y experimentos. La siguiente fase es
-la versión nativa en Go, sin Ray.
+diagrama de arquitectura, mapa de dependencias y experimentos.
+
+**Versión nativa en construcción:** en Go y sin Ray, en [`native/`](native/). Su diseño está en el
+[informe de arquitectura](docs/INFORME.md), y lo que tiene que cumplir, en el
+[contrato 2.0](docs/CONTRATO-2.0.md). Salvo la sección [Versión nativa](#versión-nativa), esta página
+describe el prototipo.
 
 Limitaciones conocidas del prototipo: el estado de cada réplica vive en memoria (no es
 durable), la sincronización no corre sobre una red real y el cliente web envía cada letra por
@@ -182,10 +186,22 @@ Cada experimento deja su registro en `out/experiments/` y los logs de cada répl
 `out/logs/` (ambas carpetas se ignoran en git). Los resultados conservados y su análisis
 están en [docs/EXPERIMENTOS.md](docs/EXPERIMENTOS.md) y `docs/experimentos/`.
 
+## Versión nativa
+
+`native/` es un módulo de Go que solo usa la librería estándar. Por ahora contiene la base de la
+comunicación por HTTP y sus tests. Necesita Linux, Go 1.27 y un compilador de C, que usa el detector
+de carreras (`sudo apt install build-essential`):
+
+```sh
+cd native
+go test -race ./...
+```
+
 ## Estructura
 
 ```
-concur/     código del sistema
+concur/     código del prototipo
+native/     versión nativa en Go, sin Ray
 web/        página web del cliente
 scripts/    guiones para levantar el sistema y lanzar experimentos
 tests/      tests deterministas
@@ -199,3 +215,5 @@ docs/       documentación
 - [DEPENDENCIAS.md](docs/DEPENDENCIAS.md): qué provee Ray, qué es código propio y qué hay que construir sin él.
 - [EXPERIMENTOS.md](docs/EXPERIMENTOS.md): resultados de F19, F1 y W3.
 - [PUERTA_DE_SALIDA.md](docs/PUERTA_DE_SALIDA.md): respuestas de cierre de la Fase 1 y preguntas abiertas para el diseño nativo.
+- [INFORME.md](docs/INFORME.md): arquitectura de la versión nativa.
+- [CONTRATO-2.0.md](docs/CONTRATO-2.0.md): lo que tiene que cumplir la versión nativa.
