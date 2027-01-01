@@ -20,17 +20,19 @@ type ID struct {
 	Author  string // usuario/dispositivo
 }
 
-// Un autor y una nota tienen la misma forma: un usuario y 16 cifras hexadecimales.
-const nameFormat = `[a-z][a-z0-9_-]{2,19}/[0-9a-f]{16}`
+const (
+	userFormat = `[a-z][a-z0-9_-]{2,19}`
+	nameFormat = userFormat + `/[0-9a-f]{16}` // un autor o una nota
+)
 
 var (
-	idFormat   = regexp.MustCompile(`^([1-9][0-9]{0,14})@(` + nameFormat + `)$`)
-	noteFormat = regexp.MustCompile(`^` + nameFormat + `$`)
+	validID   = regexp.MustCompile(`^([1-9][0-9]{0,14})@(` + nameFormat + `)$`)
+	validName = regexp.MustCompile(`^` + nameFormat + `$`)
 )
 
 // ParseID lee un id, y solo acepta los que tienen la forma del contrato.
 func ParseID(s string) (ID, error) {
-	m := idFormat.FindStringSubmatch(s)
+	m := validID.FindStringSubmatch(s)
 	if m == nil {
 		return ID{}, fmt.Errorf("id no válido: %q", s)
 	}

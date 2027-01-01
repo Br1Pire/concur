@@ -130,6 +130,7 @@ func TestInvalidEditsChangeNothing(t *testing.T) {
 		"insertar antes del principio": func() (Op, error) { return d.Insert(alice, -1, "x") },
 		"insertar dos letras":          func() (Op, error) { return d.Insert(alice, 0, "xy") },
 		"insertar nada":                func() (Op, error) { return d.Insert(alice, 0, "") },
+		"insertar sin dispositivo":     func() (Op, error) { return d.Insert("alice", 0, "x") },
 		"borrar después del final":     func() (Op, error) { return d.Delete(alice, 1) },
 		"borrar antes del principio":   func() (Op, error) { return d.Delete(alice, -1) },
 	} {

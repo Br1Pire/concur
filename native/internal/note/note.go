@@ -11,6 +11,7 @@ import (
 // Note es una réplica de una nota. No se puede usar desde dos goroutines a la vez: el
 // cerrojo lo pone quien la guarda.
 type Note struct {
+	owner   string // va en el id de la nota, así que no cambia nunca
 	vector  Vector
 	clock   int              // el contador más alto que conoce
 	start   *element         // el principio del texto; los caracteres van detrás, en orden
@@ -33,19 +34,15 @@ type element struct {
 
 func (e *element) erase() { e.char, e.deleted = 0, true }
 
-// Entry es el valor de un dato de la nota, con el id de la operación que lo escribió.
-type Entry struct {
-	ID    ID    `json:"id"`
-	Value Value `json:"value"`
-}
-
 // New crea una réplica vacía de la nota con ese id.
 func New(id string) (*Note, error) {
-	if !noteFormat.MatchString(id) {
+	if !validName.MatchString(id) {
 		return nil, fmt.Errorf("id de nota no válido: %q", id)
 	}
+	owner, _, _ := strings.Cut(id, "/")
 	start := &element{}
 	return &Note{
+		owner:   owner,
 		vector:  Vector{},
 		start:   start,
 		byID:    map[ID]*element{{}: start},
@@ -91,12 +88,16 @@ func (n *Note) left(i int) *element {
 
 // edit numera una edición hecha en este dispositivo y la aplica como cualquier otra.
 func (n *Note) edit(author string, op Op) (Op, error) {
+	if !validName.MatchString(author) {
+		return Op{}, fmt.Errorf("autor no válido: %q", author)
+	}
 	op.ID = ID{n.clock + 1, author}
 	op.Seq = n.vector[author] + 1
-	if _, err := n.Apply(op); err != nil {
+	if err := n.Validate(op); err != nil {
 		return Op{}, err
 	}
-	return op, nil
+	_, err := n.Apply(op)
+	return op, err
 }
 
 // Result dice qué ha pasado con una operación.
@@ -164,14 +165,6 @@ func (n *Note) place(op Op) {
 	e := &element{id: op.ID, char: char, next: left.next}
 	left.next = e
 	n.byID[op.ID] = e
-}
-
-// write da un valor a un dato de la nota. Entre varias escrituras gana la de id mayor, llegue
-// en el orden que llegue.
-func (n *Note) write(name string, e Entry) {
-	if e.ID.Compare(n.meta[name].ID) > 0 {
-		n.meta[name] = e
-	}
 }
 
 // Text devuelve el texto visible.
