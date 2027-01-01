@@ -188,14 +188,27 @@ están en [docs/EXPERIMENTOS.md](docs/EXPERIMENTOS.md) y `docs/experimentos/`.
 
 ## Versión nativa
 
-`native/` es un módulo de Go que solo usa la librería estándar. Por ahora contiene la base de la
-comunicación por HTTP y sus tests. Necesita Linux, Go 1.27 y un compilador de C, que usa el detector
-de carreras (`sudo apt install build-essential`):
+`native/` es un módulo de Go que solo usa la librería estándar. Por ahora contiene:
+
+- `internal/note`: el núcleo de réplica, que guarda el texto y los datos de una nota y hace que todas
+  sus copias converjan. No usa red, disco ni reloj.
+- `internal/api`: la base de la comunicación por HTTP.
+- `cmd/playground`: una página de prueba con el núcleo dentro del navegador.
+
+Necesita Linux, Go 1.27 y un compilador de C, que usa el detector de carreras
+(`sudo apt install build-essential`):
 
 ```sh
 cd native
 go test -race ./...
+go run ./cmd/playground    # y abrir http://localhost:8090
 ```
+
+En la página hay dos réplicas de la misma nota. Se escribe en las dos a la vez, se pulsa el botón
+para que se pasen las operaciones, y las dos quedan con el mismo texto.
+
+Uno de los tests aplica operaciones hechas con el núcleo del prototipo y comprueba que sale el mismo
+texto. Para hacer otras, desde la raíz del repositorio: `python scripts/phase1_cases.py`.
 
 ## Estructura
 
