@@ -1,6 +1,7 @@
 package note
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,7 @@ import (
 type Note struct {
 	owner   string // va en el id de la nota, así que no cambia nunca
 	vector  Vector
+	log     map[string][]Op  // de cada autor, sus últimas operaciones hasta la de vector
 	clock   int              // el contador más alto que conoce
 	start   *element         // el principio del texto; los caracteres van detrás, en orden
 	byID    map[ID]*element  // start está con el ID cero
@@ -44,6 +46,7 @@ func New(id string) (*Note, error) {
 	return &Note{
 		owner:   owner,
 		vector:  Vector{},
+		log:     map[string][]Op{},
 		start:   start,
 		byID:    map[ID]*element{{}: start},
 		waiting: map[ID][]Op{},
@@ -116,14 +119,16 @@ func (n *Note) Apply(op Op) (Result, error) {
 		return "", err
 	}
 	// Las de cada autor se aceptan en orden. Por eso basta un número para saber cuáles hay.
-	last := n.vector[op.ID.Author]
+	author := op.ID.Author
+	last := n.vector[author]
 	if op.Seq <= last {
 		return Duplicate, nil
 	}
 	if op.Seq > last+1 {
 		return Gap, nil
 	}
-	n.vector[op.ID.Author] = op.Seq
+	n.vector[author] = op.Seq
+	n.log[author] = append(n.log[author], op)
 	// Regla de Lamport: lo que se escriba después tendrá un id mayor que todo lo visto.
 	n.clock = max(n.clock, op.ID.Counter)
 	return n.integrate(op), nil
@@ -183,7 +188,31 @@ func (n *Note) Vector() Vector { return maps.Clone(n.vector) }
 
 // Waiting devuelve las operaciones aceptadas que esperan al carácter del que dependen.
 func (n *Note) Waiting() []Op {
-	ops := slices.Concat(slices.Collect(maps.Values(n.waiting))...)
+	return sortByID(slices.Concat(slices.Collect(maps.Values(n.waiting))...))
+}
+
+// ErrNotInLog quiere decir que alguna operación de las que le faltan a la otra réplica ya no
+// está en el log, así que hay que enviarle una instantánea.
+var ErrNotInLog = errors.New("faltan operaciones que ya no están en el log")
+
+// Missing devuelve las operaciones que le faltan a una réplica que tiene el vector v.
+func (n *Note) Missing(v Vector) ([]Op, error) {
+	var ops []Op
+	for author, last := range n.vector {
+		log := n.log[author]
+		lacks := last - v[author]
+		if lacks > len(log) {
+			return nil, ErrNotInLog
+		}
+		if lacks > 0 {
+			ops = append(ops, log[len(log)-lacks:]...)
+		}
+	}
+	// Así cada una sale detrás de la que necesita, porque la que necesita tiene un id menor.
+	return sortByID(ops), nil
+}
+
+func sortByID(ops []Op) []Op {
 	slices.SortFunc(ops, func(a, b Op) int { return a.ID.Compare(b.ID) })
 	return ops
 }

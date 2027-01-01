@@ -318,3 +318,57 @@ func TestRepetitionsInAnyOrderGiveTheSameText(t *testing.T) {
 		deliver(t, noisy).reads(want)
 	}
 }
+
+// missing devuelve lo que le falta a quien tiene ese vector.
+func (d device) missing(v Vector) []Op {
+	d.t.Helper()
+	ops, err := d.Missing(v)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return ops
+}
+
+func TestMissing(t *testing.T) {
+	a, b := newDevice(t, alice), newDevice(t, bob)
+	fromA, fromB := a.insert(0, "abc"), b.insert(0, "x")
+	a.receive(fromB...)
+	all := []Op{fromA[0], fromB[0], fromA[1], fromA[2]} // en orden de id
+	for _, c := range []struct {
+		vector Vector
+		want   []Op
+	}{
+		{Vector{}, all},
+		{Vector{alice: 1}, all[1:]},
+		{Vector{alice: 2, bob: 1}, all[3:]},
+		{Vector{alice: 3, bob: 1}, nil},
+		{Vector{alice: 3, bob: 7, carol: 2}, nil}, // el otro tiene más
+	} {
+		if got := a.missing(c.vector); !slices.Equal(got, c.want) {
+			t.Errorf("a quien tiene %v le faltan %+v", c.vector, got)
+		}
+	}
+}
+
+func TestTwoReplicasConvergeByExchangingVectors(t *testing.T) {
+	a, b := newDevice(t, alice), newDevice(t, bob)
+	a.insert(0, "hola")
+	b.insert(0, "mundo")
+	b.delete(4)
+
+	forB, forA := a.missing(b.Vector()), b.missing(a.Vector())
+	if len(forB) != 4 || len(forA) != 6 {
+		t.Errorf("se envían %d y %d operaciones", len(forB), len(forA))
+	}
+	a.receive(forA...)
+	b.receive(forB...)
+	a.reads("mundhola")
+	b.reads("mundhola")
+	if !maps.Equal(a.Vector(), b.Vector()) {
+		t.Errorf("vectores %v y %v", a.Vector(), b.Vector())
+	}
+	// En una segunda ronda ya no hay nada que enviar.
+	if again := append(a.missing(b.Vector()), b.missing(a.Vector())...); len(again) > 0 {
+		t.Errorf("se vuelve a enviar %v", again)
+	}
+}
