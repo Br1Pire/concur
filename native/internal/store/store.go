@@ -14,21 +14,23 @@ import (
 
 // Store es el directorio de datos de un servidor:
 //
-//	notes/<nota>.log    las operaciones que ha aceptado, en orden
+//	notes/<nota>.snapshot    la nota entera, sin su historia
+//	notes/<nota>.log         las operaciones aceptadas desde entonces, en orden
 //
 // Se puede usar desde varias goroutines, pero cada nota, solo desde una a la vez.
 type Store struct {
 	Torn []string // las notas que tenían al final algo a medio escribir, ya descartado
 
-	dir   string
-	mu    sync.Mutex // protege notes
-	notes map[string]*Note
+	dir    string
+	minLog int64      // por debajo de este tamaño, un log no se recorta
+	mu     sync.Mutex // protege notes
+	notes  map[string]*Note
 }
 
 // Open abre un directorio de datos o, si no existe, lo crea. Cuando termina ya está todo en
 // memoria, y el servidor puede empezar a atender.
 func Open(dir string) (*Store, error) {
-	s := &Store{dir: dir, notes: map[string]*Note{}}
+	s := &Store{dir: dir, minLog: 64 << 10, notes: map[string]*Note{}}
 	if err := os.MkdirAll(filepath.Join(dir, "notes"), 0o700); err != nil {
 		return nil, err
 	}
@@ -37,19 +39,28 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	for _, f := range files {
-		name, isLog := strings.CutSuffix(f.Name(), ".log")
-		if !isLog {
-			continue
+		ext := filepath.Ext(f.Name())
+		id := strings.Replace(strings.TrimSuffix(f.Name(), ext), ".", "/", 1)
+		switch {
+		case ext == ".tmp": // una instantánea que no se terminó
+			err = os.Remove(filepath.Join(dir, "notes", f.Name()))
+		case (ext == ".log" || ext == ".snapshot") && s.notes[id] == nil:
+			err = s.load(id)
 		}
-		n, err := s.Note(strings.Replace(name, ".", "/", 1))
 		if err != nil {
-			return nil, err
-		}
-		if err := n.load(); err != nil {
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// load trae del disco la nota con ese id.
+func (s *Store) load(id string) error {
+	n, err := s.Note(id)
+	if err != nil {
+		return err
+	}
+	return n.load()
 }
 
 // Note devuelve una nota. Si no existe la crea vacía, y llega al disco con su primera

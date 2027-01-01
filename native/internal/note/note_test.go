@@ -356,6 +356,32 @@ func TestMissing(t *testing.T) {
 	}
 }
 
+func TestTrimmingTheLog(t *testing.T) {
+	a := newDevice(t, alice)
+	fromBob := newDevice(t, bob).insert(0, "xy")
+	a.receive(fromBob...)
+	fromAlice := a.insert(2, "abc")
+	before := a.state()
+	for _, v := range []Vector{{alice: 1}, {alice: 2, carol: 7}, {alice: 1}} {
+		a.TrimLog(v)
+	}
+	// De alicia solo queda la última.
+	if got := a.missing(Vector{alice: 2}); !slices.Equal(got, slices.Concat(fromBob, fromAlice[2:])) {
+		t.Errorf("a quien le falta una de alicia se le envían %v", got)
+	}
+	if ops, err := a.Missing(Vector{alice: 1}); err != ErrNotInLog {
+		t.Errorf("a quien le faltan dos se le envían %v, %v", ops, err)
+	}
+	if a.state() != before {
+		t.Errorf("la nota ha cambiado: %s", a.state())
+	}
+	a.TrimLog(Vector{alice: 9}) // más de las que hay
+	next := a.insert(0, "z")
+	if got := a.missing(Vector{alice: 3, bob: 2}); !slices.Equal(got, next) {
+		t.Errorf("después del recorte se envían %v", got)
+	}
+}
+
 func TestTwoReplicasConvergeByExchangingVectors(t *testing.T) {
 	a, b := newDevice(t, alice), newDevice(t, bob)
 	a.insert(0, "hola")

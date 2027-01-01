@@ -261,6 +261,17 @@ func (n *Note) Missing(v Vector) ([]Op, error) {
 	return sortByID(ops), nil
 }
 
+// TrimLog quita del log las operaciones que cuenta v. A quien le falte alguna de ellas habrá
+// que enviarle una instantánea.
+func (n *Note) TrimLog(v Vector) {
+	for author, log := range n.log {
+		gone := n.vector[author] - len(log) // las que ya no estaban
+		if old := min(v[author]-gone, len(log)); old > 0 {
+			n.log[author] = slices.Clone(log[old:])
+		}
+	}
+}
+
 func sortByID(ops []Op) []Op {
 	slices.SortFunc(ops, func(a, b Op) int { return a.ID.Compare(b.ID) })
 	return ops

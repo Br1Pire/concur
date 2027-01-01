@@ -2,7 +2,9 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -12,10 +14,12 @@ import (
 // Note es una nota guardada. Se lee como cualquier réplica, y solo se cambia con Apply.
 type Note struct {
 	*note.Note
-	ID      string
-	store   *Store
-	path    string // sin la extensión
-	logSize int64
+	ID           string
+	store        *Store
+	path         string // sin la extensión
+	logSize      int64
+	snapshotSize int64
+	inSnapshot   note.Vector // las operaciones que cuenta la instantánea
 }
 
 // Apply acepta las operaciones nuevas de ops y las devuelve. Primero las escribe en el disco,
@@ -38,6 +42,13 @@ func (n *Note) Apply(ops []note.Op) ([]note.Op, error) {
 
 // save añade operaciones al log y no vuelve hasta que están en el disco.
 func (n *Note) save(ops []note.Op) (err error) {
+	// Se espera a que el log ocupe más que la instantánea anterior. Si no, una nota larga se
+	// escribiría entera una y otra vez por unos pocos cambios.
+	if n.logSize > max(n.store.minLog, n.snapshotSize) {
+		if err := n.compact(); err != nil {
+			return err
+		}
+	}
 	var buf []byte
 	for _, op := range ops {
 		if buf, err = appendLine(buf, op); err != nil {
@@ -56,8 +67,40 @@ func (n *Note) save(ops []note.Op) (err error) {
 	return nil
 }
 
+// compact guarda la nota entera y vacía el log. Hasta que la instantánea no está en el disco,
+// el log no se toca: si el proceso cae en medio, al volver se aplican los dos, y repetir
+// operaciones no cambia nada.
+func (n *Note) compact() error {
+	s := n.Snapshot()
+	line, err := appendLine(nil, s)
+	if err != nil {
+		return err
+	}
+	if err := replace(n.path+".snapshot", line); err != nil {
+		return err
+	}
+	if err := os.Truncate(n.path+".log", 0); err != nil {
+		return err
+	}
+	// En memoria se dejan las posteriores a la instantánea anterior. Así, a quien va poco
+	// atrasado se le envían operaciones y no la nota entera.
+	n.TrimLog(n.inSnapshot)
+	n.inSnapshot, n.snapshotSize, n.logSize = s.Vector, int64(len(line)), 0
+	return nil
+}
+
 // load rehace la nota con lo que hay en el disco.
 func (n *Note) load() error {
+	var s note.Snapshot
+	size, err := readOne(n.path+".snapshot", &s)
+	if err == nil {
+		err = n.Merge(s)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	n.inSnapshot, n.snapshotSize = s.Vector, size
+
 	log, err := read(n.path + ".log")
 	if err != nil {
 		return err
