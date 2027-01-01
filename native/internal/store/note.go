@@ -23,7 +23,8 @@ type Note struct {
 }
 
 // Apply acepta las operaciones nuevas de ops y las devuelve. Primero las escribe en el disco,
-// con un solo fsync para todas, y después las aplica. Si da un error, no ha aceptado ninguna.
+// con un solo fsync para todas, y después las aplica. Si da un error, no ha aceptado ninguna:
+// puede que alguna esté mal formada o, si es ErrDisk, que el disco haya fallado.
 //
 // Tapa al Apply de la réplica, que solo cambia la memoria.
 func (n *Note) Apply(ops []note.Op) ([]note.Op, error) {
@@ -31,8 +32,11 @@ func (n *Note) Apply(ops []note.Op) ([]note.Op, error) {
 	if err != nil || len(accepted) == 0 {
 		return nil, err
 	}
-	if err := n.save(accepted); err != nil {
+	if err := n.store.failure(); err != nil {
 		return nil, err
+	}
+	if err := n.save(accepted); err != nil {
+		return nil, n.store.fail(err)
 	}
 	for _, op := range accepted {
 		n.Note.Apply(op) // no da error: Acceptable ya la ha comprobado

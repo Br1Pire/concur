@@ -30,10 +30,18 @@ type Store struct {
 
 	dir    string
 	lock   *os.File
-	minLog int64      // por debajo de este tamaño, un log no se recorta
-	mu     sync.Mutex // protege notes
+	minLog int64 // por debajo de este tamaño, un log no se recorta
+
+	mu     sync.Mutex // protege lo que sigue
 	notes  map[string]*Note
+	failed error
 }
+
+// ErrDisk quiere decir que una escritura ha fallado. Desde entonces no se acepta nada, en
+// ninguna nota, hasta volver a abrir el directorio. Repetir la escritura no es seguro: después
+// de un fsync que falla, el siguiente puede decir que sí sin haber guardado nada. Lo que hay de
+// verdad en el disco solo se sabe leyéndolo.
+var ErrDisk = errors.New("no se puede escribir en el disco")
 
 // Node es la identidad de un servidor. La encarnación se crea con el directorio de datos. Si
 // el servidor vuelve sin su disco, lleva otra, y los demás saben que ya no tiene lo que tenía.
@@ -150,4 +158,18 @@ func (s *Store) Note(id string) (*Note, error) {
 	n := &Note{Note: replica, ID: id, store: s, path: path}
 	s.notes[id] = n
 	return n, nil
+}
+
+// fail anota que el disco ha fallado, y failure dice si ya ha fallado.
+func (s *Store) fail(err error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failed = fmt.Errorf("%w: %w", ErrDisk, err)
+	return s.failed
+}
+
+func (s *Store) failure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failed
 }

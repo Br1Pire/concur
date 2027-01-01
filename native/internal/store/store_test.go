@@ -7,7 +7,9 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -247,56 +249,63 @@ func TestCrashWhileTrimming(t *testing.T) {
 // Un servidor que se para muchas veces y recorta el log cada poco acaba igual que una réplica
 // en memoria que no se para nunca.
 func TestRandomHistoryWithRestarts(t *testing.T) {
-	t.Parallel()
-	trims, waited := 0, 0
-	for seed := range 20 {
-		rng := rand.New(rand.NewPCG(uint64(seed), 0))
-		n := open(t, t.TempDir())
-		memory := newDevice(t, alice)
-		devices := []device{newDevice(t, alice), newDevice(t, bob)}
-		made := make([][]note.Op, 2)
-		check := func() {
-			if state(t, n) != state(t, memory) {
-				t.Fatalf("semilla %d: queda\n%s\ny en memoria\n%s", seed, state(t, n), state(t, memory))
-			}
+	var trims, waited atomic.Int64
+	t.Run("seed", func(t *testing.T) {
+		for seed := range 20 {
+			t.Run(strconv.Itoa(seed), func(t *testing.T) {
+				t.Parallel()
+				randomHistory(t, rand.New(rand.NewPCG(uint64(seed), 0)), &trims, &waited)
+			})
 		}
-		for range 300 {
-			i := rng.IntN(2)
-			d, size := devices[i], len([]rune(devices[i].Text()))
-			switch p := rng.IntN(20); {
-			case p < 7:
-				made[i] = append(made[i], d.insert(rng.IntN(size+1), []string{"a", "sí", "ñu\n"}[rng.IntN(3)])...)
-			case p < 10 && size > 0:
-				made[i] = append(made[i], d.delete(rng.IntN(size), 1)...)
-			case p < 12: // recibe lo del otro antes que el servidor
-				if err := d.Merge(devices[1-i].Snapshot()); err != nil {
-					t.Fatal(err)
-				}
-			case p < 18: // envía parte de lo suyo, con algo repetido
-				sent := made[i][max(0, n.Vector()[d.author]-rng.IntN(3)):]
-				accepted, err := n.Apply(sent[:rng.IntN(len(sent)+1)])
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, op := range accepted {
-					memory.Apply(op)
-				}
-			default:
-				check()
-				waited += len(n.Waiting())
-				n = n.restart(t)
-				n.store.minLog = 300
-				if n.inSnapshot != nil {
-					trims++
-				}
-				check()
-			}
+	})
+	if trims.Load() < 100 || waited.Load() < 30 {
+		t.Errorf("%d vueltas con instantánea y %d operaciones en espera: se prueba poco", trims.Load(), waited.Load())
+	}
+}
+
+func randomHistory(t *testing.T, rng *rand.Rand, trims, waited *atomic.Int64) {
+	n := open(t, t.TempDir())
+	memory := newDevice(t, alice)
+	devices := []device{newDevice(t, alice), newDevice(t, bob)}
+	made := make([][]note.Op, 2)
+	check := func() {
+		if state(t, n) != state(t, memory) {
+			t.Fatalf("queda\n%s\ny en memoria\n%s", state(t, n), state(t, memory))
 		}
-		check()
 	}
-	if trims < 100 || waited < 30 {
-		t.Errorf("%d vueltas con instantánea y %d operaciones en espera: se prueba poco", trims, waited)
+	for range 300 {
+		i := rng.IntN(2)
+		d, size := devices[i], len([]rune(devices[i].Text()))
+		switch p := rng.IntN(20); {
+		case p < 7:
+			made[i] = append(made[i], d.insert(rng.IntN(size+1), []string{"a", "sí", "ñu\n"}[rng.IntN(3)])...)
+		case p < 10 && size > 0:
+			made[i] = append(made[i], d.delete(rng.IntN(size), 1)...)
+		case p < 12: // recibe lo del otro antes que el servidor
+			if err := d.Merge(devices[1-i].Snapshot()); err != nil {
+				t.Fatal(err)
+			}
+		case p < 18: // envía parte de lo suyo, con algo repetido
+			sent := made[i][max(0, n.Vector()[d.author]-rng.IntN(3)):]
+			accepted, err := n.Apply(sent[:rng.IntN(len(sent)+1)])
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, op := range accepted {
+				memory.Apply(op)
+			}
+		default:
+			check()
+			waited.Add(int64(len(n.Waiting())))
+			n = n.restart(t)
+			n.store.minLog = 300
+			if n.inSnapshot != nil {
+				trims.Add(1)
+			}
+			check()
+		}
 	}
+	check()
 }
 
 func TestADamagedLogIsNotOpened(t *testing.T) {
@@ -353,4 +362,59 @@ func TestOnlyOneProcessUsesTheDirectory(t *testing.T) {
 		t.Errorf("mientras está abierto: %v", err)
 	}
 	n.restart(t)
+}
+
+func TestNothingIsAcceptedAfterTheDiskFails(t *testing.T) {
+	for _, broken := range []struct{ name, file, device string }{
+		{"no cabe la operación", ".log", "/dev/full"},
+		{"falla el fsync", ".log", "/dev/null"},
+		{"no cabe la instantánea", ".snapshot.tmp", "/dev/full"},
+	} {
+		n := open(t, t.TempDir())
+		n.store.minLog = 0
+		a := newDevice(t, alice)
+		first := a.insert(0, "hola")
+		n.apply(t, first)
+		before := state(t, n)
+
+		path := n.path + broken.file
+		os.Rename(path, path+".bak")
+		if err := os.Symlink(broken.device, path); err != nil {
+			t.Fatal(err)
+		}
+		next := a.insert(4, "!")
+		if accepted, err := n.Apply(next); !errors.Is(err, ErrDisk) || len(accepted) > 0 {
+			t.Errorf("%s: se aceptan %v, %v", broken.name, accepted, err)
+		}
+
+		// Aunque el disco se arregle, hasta reiniciar no se acepta nada, en ninguna nota.
+		os.Remove(path)
+		os.Rename(path+".bak", path)
+		other, err := n.store.Note("alice/0000000000000001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if accepted, err := n.Apply(next); !errors.Is(err, ErrDisk) {
+			t.Errorf("%s: después se aceptan %v, %v", broken.name, accepted, err)
+		}
+		if accepted, err := other.Apply(first); !errors.Is(err, ErrDisk) {
+			t.Errorf("%s: en otra nota se aceptan %v, %v", broken.name, accepted, err)
+		}
+		// Lo que había se sigue leyendo, y a quien lo repite se le puede decir que está.
+		if accepted, err := n.Apply(first); err != nil || len(accepted) > 0 || state(t, n) != before {
+			t.Errorf("%s: se aceptan %v, %v, y queda %s", broken.name, accepted, err, state(t, n))
+		}
+		n = n.restart(t)
+		n.apply(t, next)
+	}
+}
+
+func TestAMalformedOperationDoesNotStopTheStore(t *testing.T) {
+	n := open(t, t.TempDir())
+	good := newDevice(t, alice).insert(0, "a")
+	bad := note.Op{ID: note.ID{Counter: 9, Author: bob}, Seq: 1}
+	if accepted, err := n.Apply(append(good, bad)); err == nil || errors.Is(err, ErrDisk) || len(accepted) > 0 {
+		t.Errorf("se aceptan %v, %v", accepted, err)
+	}
+	n.apply(t, good)
 }
