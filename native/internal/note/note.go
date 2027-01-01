@@ -188,7 +188,11 @@ func (n *Note) Vector() Vector { return maps.Clone(n.vector) }
 
 // Waiting devuelve las operaciones aceptadas que esperan al carácter del que dependen.
 func (n *Note) Waiting() []Op {
-	return sortByID(slices.Concat(slices.Collect(maps.Values(n.waiting))...))
+	ops := []Op{}
+	for _, waiting := range n.waiting {
+		ops = append(ops, waiting...)
+	}
+	return sortByID(ops)
 }
 
 // ErrNotInLog quiere decir que alguna operación de las que le faltan a la otra réplica ya no
@@ -197,7 +201,7 @@ var ErrNotInLog = errors.New("faltan operaciones que ya no están en el log")
 
 // Missing devuelve las operaciones que le faltan a una réplica que tiene el vector v.
 func (n *Note) Missing(v Vector) ([]Op, error) {
-	var ops []Op
+	ops := []Op{}
 	for author, last := range n.vector {
 		log := n.log[author]
 		lacks := last - v[author]

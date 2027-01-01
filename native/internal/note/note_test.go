@@ -285,6 +285,7 @@ func scenario(t *testing.T) ([]Op, string) {
 }
 
 func TestEveryDeliveryOrderGivesTheSameText(t *testing.T) {
+	t.Parallel()
 	ops, want := scenario(t)
 	orders := 0
 	var permute func(k int)

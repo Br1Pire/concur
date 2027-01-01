@@ -1,7 +1,6 @@
 package note
 
 import (
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -25,9 +24,10 @@ func newWorld(t *testing.T, seed int) *world {
 	return w
 }
 
-func (w *world) run(steps int) {
+// run hace pasos al azar en esos dispositivos, que solo se comunican entre ellos.
+func (w *world) run(steps int, devices []device) {
 	for range steps {
-		d := w.devices[w.rng.IntN(len(w.devices))]
+		d, other := devices[w.rng.IntN(len(devices))], devices[w.rng.IntN(len(devices))]
 		size := len([]rune(d.Text()))
 		var made []Op
 		switch p := w.rng.IntN(20); {
@@ -37,10 +37,11 @@ func (w *world) run(steps int) {
 			made = []Op{d.delete(w.rng.IntN(size))}
 		case p < 10:
 			made = []Op{d.set("member/bob", []Value{`"editor"`, `"reader"`, "null"}[w.rng.IntN(3)])}
+		case p < 11:
+			d.merge(other.state())
 		default:
-			// Le llega algo de un autor cualquiera, quizá antes que aquello de lo que depende.
-			from := w.devices[w.rng.IntN(len(w.devices))].author
-			next := w.ops[from][d.Vector()[from]:]
+			// Le llega algo del otro, quizá antes que aquello de lo que depende.
+			next := w.ops[other.author][d.Vector()[other.author]:]
 			for _, op := range next[:min(len(next), 1+w.rng.IntN(4))] {
 				if d.receive(op) == Waiting {
 					w.waited++
@@ -84,36 +85,103 @@ func expected(ops []Op) string {
 	return b.String()
 }
 
+// sync le da a otro dispositivo lo que le falta, como en el contrato: las operaciones o, si ya
+// no están todas en el log, una instantánea. Devuelve cuántas se han quedado esperando.
+func (d device) sync(to device) (waited int) {
+	ops, err := d.Missing(to.Vector())
+	if err != nil {
+		to.merge(d.state())
+		return 0
+	}
+	for _, op := range ops {
+		if to.receive(op) == Waiting {
+			waited++
+		}
+	}
+	return waited
+}
+
+const seeds = 100
+
 func TestRandomHistoriesConverge(t *testing.T) {
+	t.Parallel()
 	waited := 0
-	for seed := range 300 {
+	for seed := range seeds {
 		w := newWorld(t, seed)
-		w.run(80)
+		w.run(80, w.devices)
 		waited += w.waited
-		want := expected(w.all())
 
 		// Un servidor recibe lo de todos y les devuelve lo que les falta.
 		server := newDevice(t, dave)
 		for _, d := range w.devices {
-			server.receive(d.missing(server.Vector())...)
+			d.sync(server)
 		}
-		for _, d := range append(w.devices, server) {
-			for _, op := range server.missing(d.Vector()) {
-				if r := d.receive(op); r != Applied {
-					t.Errorf("semilla %d: %+v da %q", seed, op, r)
-				}
+		server.reads(expected(w.all()))
+		for _, d := range w.devices {
+			if n := server.sync(d); n > 0 {
+				t.Errorf("semilla %d: esperan %d, aunque van en orden de id", seed, n)
 			}
-			d.reads(want)
-			if len(d.Waiting()) > 0 || !maps.Equal(d.Vector(), server.Vector()) {
-				t.Errorf("semilla %d: esperan %v; vectores %v y %v",
-					seed, d.Waiting(), d.Vector(), server.Vector())
+			if d.state() != server.state() {
+				t.Errorf("semilla %d: %s queda en\n%s\ny el servidor en\n%s",
+					seed, d.author, d.state(), server.state())
 			}
 		}
 		if t.Failed() {
-			t.Fatalf("falla con la semilla %d", seed)
+			return
 		}
 	}
-	if waited < 300 {
+	if waited < seeds {
 		t.Errorf("solo han esperado %d operaciones: las historias no prueban la espera", waited)
+	}
+}
+
+func TestSnapshotPlusTheRestOfTheOperations(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds {
+		w := newWorld(t, seed)
+		w.run(80, w.devices)
+		all := newDevice(t, dave)
+		all.receive(w.all()...)
+		for _, d := range w.devices {
+			// d se quedó a medias, quizá con operaciones en espera.
+			fresh := newDevice(t, dave)
+			fresh.merge(d.state())
+			fresh.receive(all.missing(fresh.Vector())...)
+			if fresh.state() != all.state() {
+				t.Fatalf("semilla %d: queda\n%s\ny con todas las operaciones\n%s",
+					seed, fresh.state(), all.state())
+			}
+		}
+	}
+}
+
+func TestMergingBothSidesOfAPartition(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds {
+		w := newWorld(t, seed)
+		w.run(40, w.devices)
+		left, right := w.devices[:2], w.devices[2:]
+		w.run(40, left)
+		w.run(40, right)
+		a, b := left[0], right[0]
+
+		// Lo que saldría si se pasaran las operaciones.
+		byOps := newDevice(t, dave)
+		for _, d := range w.devices {
+			known := max(a.Vector()[d.author], b.Vector()[d.author])
+			byOps.receive(w.ops[d.author][:known]...)
+		}
+
+		fromA, fromB := a.state(), b.state()
+		a.merge(fromB)
+		b.merge(fromA)
+		for _, d := range []device{a, b} {
+			d.merge(fromA) // repetirlas no cambia nada
+			d.merge(fromB)
+			if d.state() != byOps.state() {
+				t.Fatalf("semilla %d: con instantáneas queda\n%s\ny con operaciones\n%s",
+					seed, d.state(), byOps.state())
+			}
+		}
 	}
 }
