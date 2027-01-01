@@ -164,6 +164,8 @@ func (n *Note) integrate(op Op) Result {
 		n.waiting[need] = append(n.waiting[need], op)
 		return Waiting
 	}
+	// Con una cola y no con recursión: en el navegador, una cadena de 20 000 operaciones en
+	// espera desbordaría la pila.
 	for ready := []Op{op}; len(ready) > 0; {
 		op, ready = ready[0], ready[1:]
 		switch {
