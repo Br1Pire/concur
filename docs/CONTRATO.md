@@ -2,6 +2,8 @@
 
 Versión 1.6 (la 1.0 se congeló el 2026-11-23). Los cambios posteriores se justifican y se anotan al final.
 
+Es el contrato del prototipo con Ray. La versión nativa sigue la [versión 2.0](CONTRATO-2.0.md).
+
 Este documento describe **lo que se puede observar desde fuera** del sistema. No dice cómo se ejecuta ni qué tecnología hay debajo: cualquier implementación que cumpla esto es válida. Las garantías G1 a G7 son lo que debe sobrevivir a un rediseño interno.
 
 ## 1. Modelo
