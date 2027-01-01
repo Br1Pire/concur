@@ -7,12 +7,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"concur/internal/note"
 )
 
-// Note es una nota guardada. Se lee como cualquier réplica, y solo se cambia con Apply.
+// Note es una nota guardada. Se lee como cualquier réplica, y solo se cambia con Apply. Quien la
+// usa desde varias goroutines toma antes su cerrojo, también para leer.
 type Note struct {
+	sync.Mutex
 	*note.Note
 	ID           string
 	store        *Store

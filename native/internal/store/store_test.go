@@ -469,6 +469,40 @@ func TestNothingIsAcceptedAfterTheDiskFails(t *testing.T) {
 	}
 }
 
+func TestNotesAreListed(t *testing.T) {
+	s := open(t, t.TempDir()).store
+	for _, id := range []string{"alice/0000000000000001", "bob/0000000000000002"} {
+		n, err := s.Note(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := note.New(id)
+		ops, _ := a.Insert(alice, 0, "x")
+		n.apply(t, ops)
+	}
+	ids := func(s *Store) []string {
+		var ids []string
+		for _, n := range s.Notes() {
+			ids = append(ids, n.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	// open pide además noteID, que se queda vacía: está en memoria, pero no llega al disco.
+	if got := ids(s); !slices.Equal(got, []string{"alice/0000000000000001", noteID, "bob/0000000000000002"}) {
+		t.Errorf("hay %v", got)
+	}
+	s.Close()
+	s, err := Open(s.dir, "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := ids(s); !slices.Equal(got, []string{"alice/0000000000000001", "bob/0000000000000002"}) {
+		t.Errorf("al volver hay %v", got)
+	}
+}
+
 func TestAMalformedOperationDoesNotStopTheStore(t *testing.T) {
 	n := open(t, t.TempDir())
 	good := newDevice(t, alice).insert(0, "a")

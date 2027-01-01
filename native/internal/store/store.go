@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,7 +25,7 @@ import (
 //	notes/<nota>.snapshot    la nota entera, sin su historia
 //	notes/<nota>.log         las operaciones aceptadas desde entonces, en orden
 //
-// Se puede usar desde varias goroutines, pero cada nota, solo desde una a la vez.
+// Se puede usar desde varias goroutines. Cada nota tiene su cerrojo, y lo toma quien la usa.
 type Store struct {
 	Node Node
 	Torn []string // las notas que tenían al final algo a medio escribir, ya descartado
@@ -161,6 +163,14 @@ func (s *Store) Note(id string) (*Note, error) {
 	n := &Note{Note: replica, ID: id, store: s, path: path}
 	s.notes[id] = n
 	return n, nil
+}
+
+// Notes devuelve todas las notas, sin ningún orden. Alguna puede estar vacía: se ha pedido, pero
+// no ha llegado a tener ninguna operación.
+func (s *Store) Notes() []*Note {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Values(s.notes))
 }
 
 // fail anota que el disco ha fallado, y failure dice si ya ha fallado.
