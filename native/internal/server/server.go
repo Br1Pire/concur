@@ -47,7 +47,7 @@ func respond(w http.ResponseWriter, status int, body any) {
 	w.Write(data)
 }
 
-// reject rechaza la petición entera, con un código de la tabla del contrato.
+// reject responde que la petición entera no ha salido bien, y por qué.
 func reject(w http.ResponseWriter, status int, code string) {
 	respond(w, status, api.Error{Code: code})
 }
