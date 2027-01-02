@@ -176,6 +176,14 @@ func TestALostReplyIsNotALostEdit(t *testing.T) {
 	if kept.Text() != "xy" || len(kept.Vector()) != 1 || kept.Vector()[a.Author] != 2 {
 		t.Errorf("el servidor tiene %q con %v", kept.Text(), kept.Vector())
 	}
+
+	// Ahora sabe que esas dos ya están, y solo envía la siguiente. En el vector no cuenta la que va.
+	a.insert(id, End, "z")
+	a.sync()
+	third := l.requests[2].Notes[id]
+	if len(third.Ops) != 1 || third.Ops[0].Seq != 3 || third.Vector[a.Author] != 2 {
+		t.Errorf("la tercera petición lleva %+v", third)
+	}
 }
 
 // Una edición que no se ha podido guardar no se envía. Si se enviara, al volver a abrir el
@@ -285,6 +293,9 @@ func TestTheJournalIsTrimmed(t *testing.T) {
 	if size() != a.base+a.added+len(a.memory.records[0]) || size() > 2*a.base+2000 {
 		t.Errorf("ocupa %d bytes: la última copia, %d, y los cambios, %d", size(), a.base, a.added)
 	}
+	if _, err := a.notes[id].Missing(nil); !errors.Is(err, note.ErrNotInLog) {
+		t.Error("tampoco la memoria se recorta")
+	}
 	before := a.state()
 	base, added := a.base, a.added
 	a.open()
@@ -308,14 +319,14 @@ func TestWhatIsConfirmedIsNotKept(t *testing.T) {
 	a := newDevice(t, nil)
 	id := a.new()
 	a.insert(id, 0, "hola")
-	answer := func(sent, confirmed int) {
+	answer := func(sent, confirmed int, ops ...note.Op) {
 		t.Helper()
-		state := &api.State{Confirmed: confirmed, Vector: note.Vector{a.Author: sent}, Ops: []note.Op{}}
+		state := &api.State{Confirmed: confirmed, Vector: note.Vector{a.Author: sent}, Ops: ops}
 		if _, err := a.receive(api.SyncResponse{Notes: map[string]api.Result{id: {Status: 200, State: state}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	answer(4, 3)
+	answer(4, 3, a.notes[id].pending[2:]...) // y le devuelve dos que son suyas
 	a.expect(id, "hola", Progress{Confirmed: 3, Sent: 1})
 	if len(a.notes[id].pending) != 1 {
 		t.Errorf("se conservan %v", a.notes[id].pending)
