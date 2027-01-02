@@ -16,6 +16,7 @@ import (
 
 const usage = `concur -user alice        abre una sesión, que se sincroniza sola y lee órdenes
 concur <orden>            hace una sola cosa y acaba
+concur load [opciones]    simula muchos dispositivos a la vez
 
 Opciones:
 `
@@ -31,7 +32,13 @@ func main() {
 		fmt.Fprint(os.Stderr, "\nÓrdenes:\n", help)
 	}
 	flag.Parse()
-	if err := run(*user, *dir, *url, strings.Join(flag.Args(), " ")); err != nil {
+	var err error
+	if flag.Arg(0) == "load" {
+		err = load(*user, *url, flag.Args()[1:])
+	} else {
+		err = run(*user, *dir, *url, strings.Join(flag.Args(), " "))
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "concur:", err)
 		os.Exit(1)
 	}

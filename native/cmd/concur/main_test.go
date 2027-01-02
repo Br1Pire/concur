@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"concur/internal/api"
 	"concur/internal/client"
+	"concur/internal/server"
+	"concur/internal/store"
 )
 
 func newSession(t *testing.T) (*session, *bytes.Buffer) {
@@ -63,5 +69,44 @@ func TestCommands(t *testing.T) {
 	}
 	if err := s.do("read alice/"); err == nil || !strings.Contains(err.Error(), "hay 2 notas") {
 		t.Errorf("con dos notas que empiezan igual da %v", err)
+	}
+}
+
+func TestLoad(t *testing.T) {
+	disk, err := store.Open(t.TempDir(), "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	web := httptest.NewServer(server.New(disk, api.Cluster{}, server.NewLog(io.Discard, disk.Node)))
+	defer web.Close()
+	w := workload{Clients: 3, Notes: 2, Rate: 100, Seed: 1, length: 300 * time.Millisecond, settle: 10 * time.Second}
+	r, err := w.run("alice", web.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Converged || r.Lost != 0 || r.Extra != 0 || r.Edits < 30 || r.SentMs["p50"] <= 0 {
+		t.Errorf("la carga acaba con %+v", r)
+	}
+}
+
+// Una comprobación que no puede fallar no comprueba nada.
+func TestCheckFindsWhatIsWrong(t *testing.T) {
+	devices := []*writer{{written: []rune("abc")}, {written: []rune("de"), erased: []rune("b")}}
+	for _, c := range []struct {
+		text        string
+		lost, extra int
+	}{
+		{"acde", 0, 0},
+		{"edca", 0, 0},
+		{"ade", 1, 0},   // falta c
+		{"abcde", 0, 1}, // reaparece b
+		{"aacde", 0, 1}, // a está dos veces
+		{"acdex", 0, 1}, // nadie ha escrito x
+		{"", 4, 0},
+	} {
+		if lost, extra := check(devices, c.text); lost != c.lost || extra != c.extra {
+			t.Errorf("en %q faltan %d y sobran %d", c.text, lost, extra)
+		}
 	}
 }
