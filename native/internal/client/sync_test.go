@@ -461,6 +461,7 @@ func TestABadReply(t *testing.T) {
 		{200, `hola`, "invalid character"},
 		{200, `{"notes": {"` + id + `": {"status": 200, "vector": {"x": "y"}}}}`, "json"},
 		{502, `<html>`, "el servidor responde 502"},
+		{500, `{"error": "internal"}`, "el servidor responde 500 internal"},
 		{503, `{"error": "storage"}`, "el servidor responde 503 storage"},
 		{200, `{"notes": {"` + id + `": {"status": 403}}}`, "el servidor responde 403"},
 		{200, `{"notes": {"hola": {"status": 200, "vector": {}, "ops": [{"id": "1@` + a.Author + `", "seq": 1, "char": "x"}]}}}`, "id de nota no válido"},

@@ -1,6 +1,6 @@
 # Contrato de comportamiento de Concur, versión 2.0
 
-Lo que tiene que cumplir la versión nativa. Escrito el 2026-12-31; el 2027-01-01 se cambió quién recibe una instantánea (5.1). El prototipo con Ray sigue la [versión 1.6](CONTRATO.md); qué cambia y por qué está en la sección 9.
+Lo que tiene que cumplir la versión nativa. Escrito el 2026-12-31; el 2027-01-01 se cambió quién recibe una instantánea (5.1) y se añadió el error 500 (5 y 5.3). El prototipo con Ray sigue la [versión 1.6](CONTRATO.md); qué cambia y por qué está en la sección 9.
 
 Este documento describe **lo que se puede observar desde fuera**: qué puede hacer un usuario, qué se dicen un cliente y un servidor, qué se garantiza y qué no. Cómo se consigue está en el [informe de arquitectura](INFORME.md).
 
@@ -110,7 +110,7 @@ Crear una nota no tiene operación propia: existe en un servidor desde la primer
 - Todo va sobre HTTPS, con cuerpos JSON y rutas que empiezan por `/v1/`. Los campos desconocidos se ignoran. Las horas van en UTC, en formato ISO 8601.
 - La sesión es un texto que el cliente no interpreta, y va en la cabecera `Authorization: Bearer <sesión>`. No hace falta para registrarse, iniciar sesión ni pedir la lista de servidores.
 - Cualquier petición se puede hacer a cualquiera de los cinco servidores. Los cinco sirven además la página del cliente, en `/`, y cada uno acepta peticiones de la página servida por los otros (CORS).
-- Un error responde `{"error": "<código>"}`. Si es un 4xx, no ha cambiado nada. Un 503 no asegura eso: puede que una parte se hiciera, o que se complete después. Por eso el cliente repite la petición.
+- Un error responde `{"error": "<código>"}`. Si es un 4xx, no ha cambiado nada. Un 500 o un 503 no aseguran eso: puede que una parte se hiciera, o que se complete después. Por eso el cliente repite la petición.
 
 | Petición | Cuerpo | Si va bien |
 |---|---|---|
@@ -132,6 +132,7 @@ Crear una nota no tiene operación propia: existe en un servidor desde la primer
 | 404 | `unknown_user` | este servidor no conoce a ese usuario; quizá otro sí |
 | 409 | `name_taken` | ese nombre ya es de otra cuenta |
 | 413 | `too_large` | el cuerpo o el número de operaciones pasa del límite |
+| 500 | `internal` | el servidor ha fallado por dentro |
 | 503 | `busy` | el servidor tiene demasiadas peticiones a la vez; la respuesta lleva `Retry-After` |
 | 503 | `storage` | el servidor no puede escribir en su disco |
 | 503 | `no_majority` | la mayoría no lo ha confirmado a tiempo; ahora no se puede crear ni cambiar una cuenta |
@@ -213,7 +214,7 @@ Quien la recibe la junta con lo que ya tiene, en lugar de sustituirlo:
 
 | Respuesta | Qué hace |
 |---|---|
-| ninguna en 2 s, conexión rechazada o 503 | conserva lo pendiente y lo repite en otro servidor, con los mismos ids |
+| ninguna en 2 s, conexión rechazada, 500 o 503 | conserva lo pendiente y lo repite en otro servidor, con los mismos ids |
 | 503 en una nota | lo mismo, solo con esa nota |
 | 404, o 401 `bad_password` | pregunta a otro servidor antes de darlo por cierto, porque este puede no conocer todavía la cuenta o la contraseña nueva |
 | 401 `bad_session` | deja seguir editando y pide iniciar sesión; lo pendiente se envía después |
