@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,18 +30,25 @@ func TestTwoDevicesKeepWritingWhenTheServerFalls(t *testing.T) {
 			words++
 		}
 	}
-	for range 5 {
+	for range 3 {
 		write()
 		s.kill()
 		write()
+		for _, d := range []*device{a, b} {
+			eventually(t, "que se note que no hay servidor", func() bool { synced, _, _ := d.status(); return !synced })
+		}
+		write()
 		s.start()
+		write()
+		eventually(t, "que los dos lo tengan todo", func() bool {
+			return a.ask("read %s", id) == want && b.ask("read %s", id) == want
+		})
 	}
-	write()
-	eventually(t, "que los dos lo tengan todo", func() bool {
-		return a.ask("read %s", id) == want && b.ask("read %s", id) == want
-	})
 	for _, d := range []*device{a, b} {
-		eventually(t, "que esté todo enviado", func() bool { all, _ := d.sent(id); return all })
+		eventually(t, "que cada uno sepa que está todo enviado", func() bool {
+			synced, onDevice, _ := d.status()
+			return synced && onDevice == 0
+		})
 	}
 }
 
@@ -56,8 +62,8 @@ func TestWhatIsSentSurvivesTheServer(t *testing.T) {
 	for round := range 5 {
 		a.tell("insert %s end %s", id, strings.Repeat("x", 50))
 		eventually(t, "que esté todo enviado", func() bool {
-			all, count := a.sent(id)
-			return all && count == 50*(round+1)
+			_, onDevice, sent := a.status()
+			return onDevice == 0 && sent == 50*(round+1)
 		})
 		text := a.ask("read %s", id)
 		// Mueren los dos. Si el servidor no lo tuviera, nadie se lo podría volver a enviar.
@@ -101,9 +107,42 @@ func TestADeviceDiesWhileWriting(t *testing.T) {
 		}
 	}
 	s.start()
-	eventually(t, "que esté todo enviado", func() bool { all, _ := a.sent(id); return all })
+	eventually(t, "que esté todo enviado", func() bool { _, onDevice, _ := a.status(); return onDevice == 0 })
 	if got := openDevice(t, s, t.TempDir()).ask("read %s", id); got != text {
 		t.Errorf("el dispositivo tiene\n%s\ny a otro le llega\n%s", text, got)
+	}
+}
+
+// Una orden suelta sincroniza antes y después, y también se puede dar sin servidor.
+func TestSingleCommands(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	dir := t.TempDir()
+	concur := func(dir string, command ...string) (string, error) {
+		args := append([]string{"-user", "alice", "-dir", dir, "-server", "http://" + s.addr}, command...)
+		out, err := exec.Command(program(t, "concur"), args...).CombinedOutput()
+		return string(out), err
+	}
+	id, err := concur(dir, "new")
+	if err != nil {
+		t.Fatal(id, err)
+	}
+	id = strings.TrimSpace(id)
+	if out, err := concur(dir, "insert", id, "0", "hola", "a", "todos"); out != "" || err != nil {
+		t.Errorf("insert responde %q, %v", out, err)
+	}
+	if out, err := concur(t.TempDir(), "read", id); out != "hola a todos\n" || err != nil {
+		t.Errorf("en otro dispositivo, read responde %q, %v", out, err)
+	}
+	if out, err := concur(dir, "read", "zz"); err == nil {
+		t.Errorf("read de una nota que no existe acaba bien, y dice %q", out)
+	}
+	s.kill()
+	if out, err := concur(dir, "insert", id, "end", "!"); !strings.HasPrefix(out, "sin sincronizar: ") || err != nil {
+		t.Errorf("sin servidor, insert responde %q, %v", out, err)
+	}
+	if out, err := concur(dir, "read", id); !strings.HasPrefix(out, "hola a todos!\nsin sincronizar: ") || err != nil {
+		t.Errorf("sin servidor, read responde %q, %v", out, err)
 	}
 }
 
@@ -111,7 +150,7 @@ func TestADeviceDiesWhileWriting(t *testing.T) {
 func TestTheServerFallsDuringALoad(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
-	cmd := exec.Command(filepath.Join(bin, "concur"), "-user", "alice", "-server", "http://"+s.addr,
+	cmd := exec.Command(program(t, "concur"), "-user", "alice", "-server", "http://"+s.addr,
 		"load", "-clients", "5", "-notes", "2", "-rate", "20", "-for", "3s")
 	type end struct {
 		out []byte

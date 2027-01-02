@@ -7,30 +7,55 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math/rand/v2"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-var bin string // donde están los programas, recién compilados
+var bin string // donde se compilan los programas
 
 func TestMain(m *testing.M) {
 	var err error
 	if bin, err = os.MkdirTemp("", "concur"); err != nil {
 		log.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-o", bin, "concur/cmd/concur", "concur/cmd/concur-server")
-	if out, err := build.CombinedOutput(); err != nil {
-		log.Fatalf("%v\n%s", err, out)
-	}
 	code := m.Run()
 	os.RemoveAll(bin)
 	os.Exit(code)
+}
+
+var build = sync.OnceValue(func() error {
+	// go test no repite un test si no ha cambiado nada de lo que usa, y no sabe que estos usan los
+	// programas. Al leer las fuentes dentro de un test, se entera.
+	err := filepath.WalkDir("..", func(path string, _ os.DirEntry, err error) error {
+		if err == nil && filepath.Ext(path) == ".go" {
+			_, err = os.ReadFile(path)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command("go", "build", "-o", bin, "concur/cmd/concur", "concur/cmd/concur-server").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w\n%s", err, out)
+	}
+	return nil
+})
+
+// program dice dónde está un programa. La primera vez los compila.
+func program(t *testing.T, name string) string {
+	t.Helper()
+	if err := build(); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(bin, name)
 }
 
 // server es un servidor en su proceso. Al matarlo y volver a arrancarlo tiene la misma dirección y
@@ -65,7 +90,7 @@ func (s *server) try() error {
 		return err
 	}
 	defer out.Close()
-	s.cmd = exec.Command(filepath.Join(bin, "concur-server"), "-addr", s.addr, "-dir", s.dir)
+	s.cmd = exec.Command(program(s.t, "concur-server"), "-addr", s.addr, "-dir", s.dir)
 	s.cmd.Stdout, s.cmd.Stderr = out, out
 	if err := s.cmd.Start(); err != nil {
 		return err
@@ -100,12 +125,14 @@ func (s *server) kill() {
 	<-s.ended
 }
 
-// freeAddr busca un puerto libre, fuera de los que el sistema reparte solo: así nadie se lo queda
-// mientras el servidor está caído.
+var ports atomic.Int64
+
+// freeAddr busca un puerto libre para un servidor. Mientras esté caído no se lo puede quedar nadie,
+// así que no es de los que el sistema reparte solo ni de los que buscan los demás tests.
 func freeAddr(t *testing.T) string {
 	t.Helper()
 	for range 100 {
-		addr := fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(10000))
+		addr := fmt.Sprintf("127.0.0.1:%d", 20000+(10*int64(os.Getpid())+ports.Add(1))%10000)
 		if l, err := net.Listen("tcp", addr); err == nil {
 			l.Close()
 			return addr
@@ -126,7 +153,7 @@ type device struct {
 
 func openDevice(t *testing.T, s *server, dir string) *device {
 	t.Helper()
-	cmd := exec.Command(filepath.Join(bin, "concur"), "-user", "alice", "-dir", dir, "-server", "http://"+s.addr)
+	cmd := exec.Command(program(t, "concur"), "-user", "alice", "-dir", dir, "-server", "http://"+s.addr)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -170,16 +197,17 @@ func (d *device) line() string {
 	return strings.TrimSuffix(line, "\n")
 }
 
-// sent dice si el servidor ya tiene todas las ediciones de una nota, y cuántas son.
-func (d *device) sent(id string) (all bool, count int) {
+// status dice si el último intento de sincronizar fue bien, y cuántas ediciones de la única nota
+// están solo en el dispositivo y cuántas tiene ya el servidor.
+func (d *device) status() (synced bool, onDevice, sent int) {
 	d.t.Helper()
-	d.ask("status")
-	var onDevice, confirmed int
-	note := strings.TrimPrefix(d.line(), id)
-	if _, err := fmt.Sscanf(note, " en el dispositivo %d, enviadas %d, confirmadas %d", &onDevice, &count, &confirmed); err != nil {
-		d.t.Fatalf("status dice %q", note)
+	synced = strings.HasSuffix(d.ask("status"), ", sincronizado")
+	line := d.line()
+	_, counts, _ := strings.Cut(line, " ")
+	if _, err := fmt.Sscanf(counts, " en el dispositivo %d, enviadas %d,", &onDevice, &sent); err != nil {
+		d.t.Fatalf("status dice %q", line)
 	}
-	return onDevice == 0, count
+	return synced, onDevice, sent
 }
 
 // kill mata la sesión con kill -9. Si ya está muerta no hace nada.
