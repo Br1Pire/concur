@@ -1,6 +1,10 @@
 package api
 
-import "concur/internal/note"
+import (
+	"fmt"
+
+	"concur/internal/note"
+)
 
 // Los mensajes de la sección 5 del contrato 2.0.
 
@@ -58,3 +62,5 @@ type Error struct {
 	Status int    `json:"-"`
 	Code   string `json:"error"`
 }
+
+func (e Error) Error() string { return fmt.Sprintf("el servidor responde %d %s", e.Status, e.Code) }
