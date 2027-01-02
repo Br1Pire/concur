@@ -30,14 +30,22 @@ func TestMain(m *testing.M) {
 }
 
 func TestNothingSavedIsLostAfterKill9(t *testing.T) {
-	var torn, temps atomic.Int64
+	var deaths, torn, temps atomic.Int64
 	t.Run("dir", func(t *testing.T) {
 		for i := range 4 {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
 				dir, saved := t.TempDir(), 0
-				for range *kills {
-					found, last, cut := killWriter(t, dir)
+				life := 200 * time.Millisecond
+				for k := 0; k < *kills || saved < 100; k++ {
+					if k >= *kills { // el PC va tan cargado que casi no le ha dado tiempo a guardar
+						life *= 2
+					}
+					if life > 10*time.Second {
+						t.Fatalf("solo ha llegado a guardar %d: se prueba poco", saved)
+					}
+					found, last, cut := killWriter(t, dir, rand.N(life))
+					deaths.Add(1)
 					if found >= 0 && found < saved {
 						t.Fatalf("había dicho que tenía guardadas %d, y al volver hay %d", saved, found)
 					}
@@ -46,19 +54,16 @@ func TestNothingSavedIsLostAfterKill9(t *testing.T) {
 					unfinished, _ := filepath.Glob(filepath.Join(dir, "notes", "*.tmp"))
 					temps.Add(int64(len(unfinished)))
 				}
-				if saved < 100 {
-					t.Errorf("solo ha llegado a guardar %d: se prueba poco", saved)
-				}
 				t.Logf("%d operaciones guardadas", saved)
 			})
 		}
 	})
-	t.Logf("%d muertes: %d cortaron una operación, y %d, una instantánea", 4**kills, torn.Load(), temps.Load())
+	t.Logf("%d muertes: %d cortaron una operación, y %d, una instantánea", deaths.Load(), torn.Load(), temps.Load())
 }
 
-// killWriter arranca el programa, lo mata en un momento al azar y lee lo que dijo: cuántas
+// killWriter arranca el programa, lo mata cuando ha pasado life y lee lo que dijo: cuántas
 // había al arrancar (-1 si no llegó a decirlo), las últimas que guardó y cuántas descartó.
-func killWriter(t *testing.T, dir string) (found, last, torn int) {
+func killWriter(t *testing.T, dir string, life time.Duration) (found, last, torn int) {
 	t.Helper()
 	writer := exec.Command(os.Args[0])
 	writer.Env = append(os.Environ(), runAsWriter+"="+dir)
@@ -67,7 +72,7 @@ func killWriter(t *testing.T, dir string) (found, last, torn int) {
 	if err := writer.Start(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(rand.N(200 * time.Millisecond))
+	time.Sleep(life)
 	writer.Process.Signal(syscall.SIGKILL)
 	writer.Wait()
 	if status := writer.ProcessState.Sys().(syscall.WaitStatus); status.Signal() != syscall.SIGKILL {
