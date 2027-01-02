@@ -194,9 +194,18 @@ están en [docs/EXPERIMENTOS.md](docs/EXPERIMENTOS.md) y `docs/experimentos/`.
   sus copias converjan. No usa red, disco ni reloj.
 - `internal/store`: el almacén durable, que guarda las notas en el disco antes de aceptar cada cambio y
   las recupera al arrancar.
-- `internal/api`: la base de la comunicación por HTTP.
+- `internal/api`: los mensajes del contrato y la base de la comunicación por HTTP.
+- `internal/server`: lo que hace un servidor, que es guardar las ediciones de cada dispositivo y darle
+  las que le faltan.
+- `internal/client`: lo que hace un dispositivo, que es editar sin red y sincronizarse cuando puede.
+- `cmd/concur-server` y `cmd/concur`: un servidor y un cliente de línea de comandos.
 - `cmd/playground`: una página de prueba con el núcleo dentro del navegador.
 - `cmd/writer`: un programa que escribe sin parar, para matarlo y ver que no se pierde nada.
+- `e2e`: tests que arrancan los programas y los matan mientras trabajan.
+
+Todavía hay un solo servidor, así que ninguna edición llega a estar confirmada (hacen falta tres). Y
+aún no hay cuentas ni cifrado: el servidor se cree quién es cada dispositivo, y por eso solo escucha
+en la propia máquina.
 
 Necesita Linux, Go 1.27 y un compilador de C, que usa el detector de carreras
 (`sudo apt install build-essential`):
@@ -204,6 +213,43 @@ Necesita Linux, Go 1.27 y un compilador de C, que usa el detector de carreras
 ```sh
 cd native
 go test -race ./...
+```
+
+### Editar sin conexión
+
+Hacen falta tres terminales, las tres en `native/`. En la primera, el servidor, y en cada una de las
+otras, un dispositivo de Alicia:
+
+```sh
+go run ./cmd/concur-server -dir ~/demo/n1
+go run ./cmd/concur -user alice -dir ~/demo/portatil
+go run ./cmd/concur -user alice -dir ~/demo/movil
+```
+
+1. En el portátil, `new` crea una nota y dice su id, `alice/` y 16 cifras. Una nota se nombra con las
+   primeras cifras: si empiezan por `7f3a`, `insert 7f3a 0 hola` escribe al principio.
+2. En el móvil, `list` y `read 7f3a` ya la enseñan, e `insert 7f3a end  a todos` escribe al final.
+3. Se mata el servidor con `pkill -9 concur-server` y se sigue escribiendo en los dos. `status` dice
+   cuántas ediciones están solo en el dispositivo y cuántas tiene ya el servidor.
+4. Se vuelve a arrancar el servidor con la misma orden. En un segundo los dos tienen lo de ambos.
+
+Con `help` se ven todas las órdenes. Si se le da una al arrancar, como en
+`go run ./cmd/concur -dir ~/demo/movil read 7f3a`, el programa solo hace eso y acaba.
+
+`load` simula muchos dispositivos que escriben a la vez. Al acabar comprueba que todos tienen el mismo
+texto y que no falta ni se repite un carácter, e imprime lo que ha medido. Se puede matar y arrancar
+el servidor mientras tanto:
+
+```sh
+go run ./cmd/concur -user alice load -clients 20 -for 30s
+```
+
+El servidor escribe su log en la salida estándar, una línea JSON por evento. Cada edición lleva su id
+(`contador@autor`): buscándolo se ve cuándo llegó, cuándo se guardó y a quién se envió.
+
+### Las piezas por separado
+
+```sh
 go run ./cmd/playground    # y abrir http://localhost:8090
 go run ./cmd/writer ~/prueba
 ```
