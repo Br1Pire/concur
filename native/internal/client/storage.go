@@ -55,7 +55,7 @@ func Open(storage Storage, user, url string, http *http.Client) (*Client, error)
 	}
 	if len(records) == 0 {
 		if c.Author = newID(user); !note.ValidName(c.Author) {
-			return nil, fmt.Errorf("nombre de usuario no válido: %q", user)
+			return nil, fmt.Errorf("un dispositivo nuevo necesita un nombre de usuario, y %q no vale", user)
 		}
 		return c, c.compact()
 	}

@@ -54,9 +54,19 @@ func (d *device) insert(id string, i int, text string) {
 
 func (d *device) delete(id string, i, count int) {
 	d.t.Helper()
-	if err := d.Delete(id, i, count); err != nil {
+	before := []rune(d.text(id))
+	if erased, err := d.Delete(id, i, count); err != nil || erased != string(before[i:i+count]) {
+		d.t.Fatalf("al borrar %d desde %d de %q, da %q, %v", count, i, string(before), erased, err)
+	}
+}
+
+func (d *device) ids() []string {
+	d.t.Helper()
+	ids, err := d.Notes()
+	if err != nil {
 		d.t.Fatal(err)
 	}
+	return ids
 }
 
 func (d *device) text(id string) string {
@@ -82,7 +92,7 @@ func (d *device) expect(id, text string, p Progress) {
 // state es todo lo que tiene un dispositivo, en JSON.
 func (d *device) state() string {
 	var all []record
-	for _, id := range d.Notes() {
+	for _, id := range d.ids() {
 		n := d.notes[id]
 		s := n.Snapshot()
 		all = append(all, record{id, &s, append([]note.Op{}, n.pending...), n.sent, n.confirmed})
@@ -142,7 +152,10 @@ func TestWhatIsNotSavedIsNotShown(t *testing.T) {
 	a.storage = a.memory
 	_, textErr := a.Text(id)
 	_, newErr := a.New()
-	for name, err := range map[string]error{"Insert": a.Insert(id, 1, "b"), "Text": textErr, "New": newErr} {
+	_, notesErr := a.Notes()
+	for name, err := range map[string]error{
+		"Insert": a.Insert(id, 1, "b"), "Text": textErr, "New": newErr, "Notes": notesErr,
+	} {
 		if !errors.Is(err, ErrStorage) {
 			t.Errorf("después, %s da %v", name, err)
 		}
@@ -172,7 +185,17 @@ func TestWhatCannotBeOpened(t *testing.T) {
 	if err := a.Insert("alice/0000000000000001", 0, "x"); err == nil {
 		t.Error("se edita una nota que no existe")
 	}
-	if id := a.new(); a.Insert(id, 1, "x") == nil || a.Delete(id, 0, 1) == nil {
-		t.Error("se edita en una posición que no existe")
+	id := a.new()
+	a.insert(id, 0, "hola")
+	for _, err := range []error{a.Insert(id, -1, "x"), a.Insert(id, 5, "x")} {
+		if err == nil {
+			t.Error("se escribe en una posición que no existe")
+		}
 	}
+	for _, place := range [][2]int{{-1, 1}, {4, 1}, {3, 2}, {0, -1}} {
+		if erased, err := a.Delete(id, place[0], place[1]); err == nil {
+			t.Errorf("borra %q en %v", erased, place)
+		}
+	}
+	a.expect(id, "hola", Progress{OnDevice: 4})
 }

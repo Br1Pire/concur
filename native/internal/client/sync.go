@@ -19,11 +19,13 @@ const (
 	timeout  = 2 * time.Second        // lo que se espera una respuesta
 )
 
-// Run sincroniza hasta que acabe ctx: cada medio segundo y justo después de cada edición. Hay un
-// solo intento en curso, así que lo que se edite mientras tanto va junto en el siguiente.
-func (c *Client) Run(ctx context.Context) {
+// Run sincroniza hasta que acabe ctx: cada medio segundo y justo después de cada edición. Al acabar
+// cada intento llama a synced. Hay uno solo en curso, así que lo que se edite mientras tanto va
+// junto en el siguiente.
+func (c *Client) Run(ctx context.Context, synced func(error)) {
 	for {
 		more, err := c.Sync(ctx)
+		synced(err)
 		if more {
 			continue
 		}

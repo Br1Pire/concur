@@ -52,9 +52,17 @@ func (c *Client) Insert(id string, i int, text string) error {
 	return c.edit(id, func(n *note.Note) ([]note.Op, error) { return n.Insert(c.Author, i, text) })
 }
 
-// Delete borra count caracteres de una nota a partir de la posición i.
-func (c *Client) Delete(id string, i, count int) error {
-	return c.edit(id, func(n *note.Note) ([]note.Op, error) { return n.Delete(c.Author, i, count) })
+// Delete borra count caracteres de una nota a partir de la posición i, y devuelve los que eran.
+func (c *Client) Delete(id string, i, count int) (erased string, err error) {
+	err = c.edit(id, func(n *note.Note) ([]note.Op, error) {
+		text := []rune(n.Text())
+		ops, err := n.Delete(c.Author, i, count)
+		if err == nil {
+			erased = string(text[i : i+count])
+		}
+		return ops, err
+	})
+	return erased, err
 }
 
 // edit hace una edición en la réplica y la guarda. Hasta que no está guardada no se ve ni se
@@ -82,10 +90,10 @@ func (c *Client) edit(id string, change func(*note.Note) ([]note.Op, error)) err
 }
 
 // Notes devuelve los ids de las notas, en orden.
-func (c *Client) Notes() []string {
+func (c *Client) Notes() ([]string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Sorted(maps.Keys(c.notes))
+	return slices.Sorted(maps.Keys(c.notes)), c.broken
 }
 
 // Text devuelve el texto de una nota, tal como está en este dispositivo.

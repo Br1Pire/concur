@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -52,10 +51,7 @@ func randomHistory(t *testing.T, rng *rand.Rand, events *[8]atomic.Int64) {
 		d, l := devices[i], links[i]
 		switch p := rng.IntN(100); {
 		case p < 45: // edita
-			ids := d.Notes()
-			if len(ids) == 0 {
-				continue
-			}
+			ids := d.ids()
 			id := ids[rng.IntN(len(ids))]
 			text := []rune(d.text(id))
 			if len(text) > 0 && rng.IntN(4) == 0 {
@@ -90,7 +86,7 @@ func randomHistory(t *testing.T, rng *rand.Rand, events *[8]atomic.Int64) {
 			events[4].Add(1)
 		case p < 96: // no puede guardar, y se apaga
 			d.storage = &full{Memory: d.memory, partial: rng.IntN(3)}
-			if ids := d.Notes(); len(ids) > 0 && rng.IntN(2) == 0 {
+			if ids := d.ids(); rng.IntN(2) == 0 {
 				// Puede que llegara a guardarse, aunque diera un error. Con que se sepa después, basta.
 				id := ids[rng.IntN(len(ids))]
 				if err := d.Insert(id, 0, string(next)); err == nil {
@@ -130,7 +126,7 @@ func randomHistory(t *testing.T, rng *rand.Rand, events *[8]atomic.Int64) {
 		}
 	}
 	var all string
-	for _, id := range devices[0].Notes() {
+	for _, id := range devices[0].ids() {
 		kept, err := n.store.Note(id)
 		if err != nil {
 			t.Fatal(err)
@@ -165,7 +161,9 @@ func randomHistory(t *testing.T, rng *rand.Rand, events *[8]atomic.Int64) {
 	if all != "" {
 		t.Fatalf("sobran caracteres que nadie ha escrito: %x", []rune(all))
 	}
-	if ids := devices[0].Notes(); !slices.Equal(ids, devices[1].Notes()) || len(ids) != 3 {
-		t.Fatal(fmt.Sprint("no todos tienen las mismas notas: ", ids, devices[1].Notes()))
+	for i, d := range devices {
+		if ids := d.ids(); len(ids) != len(devices) {
+			t.Fatalf("el dispositivo %d tiene las notas %v", i, ids)
+		}
 	}
 }

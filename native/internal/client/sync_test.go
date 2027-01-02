@@ -354,8 +354,13 @@ func TestRunSyncsByItself(t *testing.T) {
 		a, b := newDevice(t, l), newDevice(t, n)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		go a.Run(ctx)
-		go b.Run(ctx)
+		var failed int
+		go a.Run(ctx, func(err error) {
+			if err != nil {
+				failed++
+			}
+		})
+		go b.Run(ctx, func(error) {})
 		id := a.new()
 
 		// Lo que se edita sale enseguida, y el otro lo ve en medio segundo.
@@ -377,8 +382,8 @@ func TestRunSyncsByItself(t *testing.T) {
 			time.Sleep(interval / 10)
 		}
 		synctest.Wait()
-		if tries := len(l.requests) - before; tries != 10 {
-			t.Errorf("en 5 s sin servidor lo intenta %d veces", tries)
+		if tries := len(l.requests) - before; tries != 10 || failed != 11 {
+			t.Errorf("en 5 s sin servidor lo intenta %d veces, y avisa de %d fallos", tries, failed)
 		}
 
 		n.start()
