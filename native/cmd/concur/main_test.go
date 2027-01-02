@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,7 +80,21 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer disk.Close()
-	web := httptest.NewServer(server.New(disk, api.Cluster{}, server.NewLog(io.Discard, disk.Node)))
+	node := server.New(disk, api.Cluster{}, server.NewLog(io.Discard, disk.Node))
+	// Empiezan sin ninguna nota los tres que escriben y, cuando acaban, el que lee lo que ha quedado.
+	// Las dos primeras veces que pregunta ese, el servidor no responde.
+	var empty atomic.Int32
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"notes":{}`)) {
+			if n := empty.Add(1); n == 4 || n == 5 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		node.ServeHTTP(w, r)
+	}))
 	defer web.Close()
 	w := workload{Clients: 3, Notes: 2, Rate: 100, Seed: 1, length: 300 * time.Millisecond, settle: 10 * time.Second}
 	r, err := w.run("alice", web.URL)
@@ -87,6 +103,9 @@ func TestLoad(t *testing.T) {
 	}
 	if !r.Converged || r.Lost != 0 || r.Extra != 0 || r.Edits < 30 || r.SentMs["p50"] <= 0 {
 		t.Errorf("la carga acaba con %+v", r)
+	}
+	if n := empty.Load(); n != 6 {
+		t.Errorf("preguntan sin ninguna nota %d veces, y tenían que ser 6", n)
 	}
 }
 

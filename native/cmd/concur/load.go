@@ -115,8 +115,11 @@ func (w workload) run(user, url string) (r result, err error) {
 	stop()
 	syncing.Wait()
 
-	// last no ha participado: recibe lo que tiene el servidor.
-	if err := syncAll(last.Client); err != nil {
+	// last no ha participado: recibe lo que tiene el servidor. Si está caído, lo espera.
+	for err = syncAll(last.Client); err != nil && time.Since(finished) < w.settle; err = syncAll(last.Client) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
 		return r, err
 	}
 	r.workload, r.Seconds = w, w.length.Seconds()

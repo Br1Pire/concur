@@ -161,6 +161,8 @@ func TestTheServerFallsDuringALoad(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		ended <- end{out, err}
 	}()
+	// Las dos primeras son de crear las notas; hasta entonces la carga necesita al servidor.
+	eventually(t, "la carga empieza a escribir", func() bool { return strings.Count(s.said(), `"ops_stored"`) > 2 })
 	for range 3 {
 		time.Sleep(500 * time.Millisecond)
 		s.kill()
