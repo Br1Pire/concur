@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -390,6 +391,48 @@ func TestALongReplyIsSplit(t *testing.T) {
 			t.Errorf("con %d letras de cada nota, en %d respuestas recibe %d notas de %d", c.has, rounds, complete, notes)
 		}
 	}
+}
+
+func TestLongRepliesAreCompressed(t *testing.T) {
+	n := newNode(t)
+	n.sync(laptop, one(noteID, note.Vector{}, write(t, newNote(t, noteID), laptop, 0, strings.Repeat("hola ", 200))))
+	ask := func(has note.Vector, accepts string) (encoding string, body []byte) {
+		request, _ := json.Marshal(api.SyncRequest{Notes: one(noteID, has, nil)})
+		r := httptest.NewRequest("POST", "/v1/sync", bytes.NewReader(request))
+		r.Header.Set("Authorization", "Bearer "+phone)
+		r.Header.Set("Accept-Encoding", accepts)
+		w := httptest.NewRecorder()
+		n.ServeHTTP(w, r)
+		return w.Header().Get("Content-Encoding"), w.Body.Bytes()
+	}
+
+	const browser = "gzip, deflate, br, zstd"
+	encoding, plain := ask(note.Vector{}, "")
+	if encoding != "" {
+		t.Errorf("a quien no lo admite se le responde con %s", encoding)
+	}
+	if encoding, _ := ask(note.Vector{laptop: 1000}, browser); encoding != "" {
+		t.Errorf("se comprime una respuesta de menos de %d bytes", minGzip)
+	}
+	var wg sync.WaitGroup
+	for range 20 { // a la vez, para ver que no se mezclan
+		wg.Go(func() {
+			encoding, packed := ask(note.Vector{}, browser)
+			if encoding != "gzip" || len(packed)*5 > len(plain) {
+				t.Errorf("van %d bytes de %d, con %q", len(packed), len(plain), encoding)
+				return
+			}
+			z, err := gzip.NewReader(bytes.NewReader(packed))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if text, err := io.ReadAll(z); err != nil || !bytes.Equal(text, plain) {
+				t.Errorf("descomprimida no dice lo mismo: %v, %d bytes de %d", err, len(text), len(plain))
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestWhenTheDiskFails(t *testing.T) {

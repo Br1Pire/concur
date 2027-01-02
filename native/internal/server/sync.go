@@ -43,12 +43,12 @@ func session(r *http.Request) (author string, ok bool) {
 func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 	client, ok := session(r)
 	if !ok {
-		reject(w, http.StatusUnauthorized, "bad_session")
+		reject(w, r, http.StatusUnauthorized, "bad_session")
 		return
 	}
 	var req request
 	if json.NewDecoder(r.Body).Decode(&req) != nil || !req.complete() {
-		reject(w, http.StatusBadRequest, "bad_request")
+		reject(w, r, http.StatusBadRequest, "bad_request")
 		return
 	}
 	res := &reply{room: s.maxReply}
@@ -56,7 +56,7 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 	for id, u := range req.Notes {
 		if err := s.syncNote(res, client, id, u); err != nil {
 			s.log.Info("disk_failed", "error", err.Error())
-			reject(w, http.StatusServiceUnavailable, "storage")
+			reject(w, r, http.StatusServiceUnavailable, "storage")
 			return
 		}
 	}
@@ -66,7 +66,7 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 			s.logSync(client, n.ID, nil, res.Notes[n.ID])
 		}
 	}
-	respond(w, http.StatusOK, res.SyncResponse)
+	respond(w, r, http.StatusOK, res.SyncResponse)
 }
 
 // syncNote guarda lo nuevo que trae el cliente de una nota y pone en la respuesta lo que le falta
