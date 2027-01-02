@@ -123,8 +123,9 @@ type reply struct {
 	room int
 }
 
-// add pone en la respuesta cómo está una nota y lo que le falta a quien tiene have. Si ya no
-// cabe, avisa de que queda más, y el cliente vuelve a preguntar.
+// add pone en la respuesta cómo está una nota y lo que le falta a quien tiene have. A quien no
+// tiene nada se le da la nota entera: desde la tercera letra ocupa menos que sus operaciones. Si ya
+// no cabe, avisa de que queda más, y el cliente vuelve a preguntar.
 func (r *reply) add(n *store.Note, have note.Vector) {
 	state := &api.State{Vector: n.Vector(), Ops: []note.Op{}}
 	r.Notes[n.ID] = api.Result{Status: http.StatusOK, State: state}
@@ -133,10 +134,10 @@ func (r *reply) add(n *store.Note, have note.Vector) {
 	case err == nil && len(missing) == 0: // está al día
 	case r.room <= 0:
 		r.More = true
-	case err == nil && len(missing) <= api.MaxOps:
+	case err == nil && len(have) > 0 && len(missing) <= api.MaxOps:
 		state.Ops = missing
 		r.room -= len(missing)
-	default: // le falta mucho, o algo que ya no está en el log
+	default: // no tiene la nota, le falta mucho, o le falta algo que ya no está en el log
 		snapshot := n.Snapshot()
 		state.Ops, state.Snapshot = nil, &snapshot
 		r.room -= len(snapshot.Text)

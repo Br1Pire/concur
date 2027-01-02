@@ -1,6 +1,6 @@
 # Contrato de comportamiento de Concur, versión 2.0
 
-Lo que tiene que cumplir la versión nativa. Escrito el 2026-12-31. El prototipo con Ray sigue la [versión 1.6](CONTRATO.md); qué cambia y por qué está en la sección 9.
+Lo que tiene que cumplir la versión nativa. Escrito el 2026-12-31; el 2027-01-01 se cambió quién recibe una instantánea (5.1). El prototipo con Ray sigue la [versión 1.6](CONTRATO.md); qué cambia y por qué está en la sección 9.
 
 Este documento describe **lo que se puede observar desde fuera**: qué puede hacer un usuario, qué se dicen un cliente y un servidor, qué se garantiza y qué no. Cómo se consigue está en el [informe de arquitectura](INFORME.md).
 
@@ -169,7 +169,7 @@ Aquí, alicia y bob escribieron a la vez detrás del mismo carácter, y los dos 
 | `vector` | lo que el servidor tiene en disco de esa nota |
 | `confirmed` | hasta qué número sabe este servidor que están confirmadas las operaciones del dispositivo. Otro puede saber más; vale el mayor |
 | `ops` | las operaciones que le faltan al dispositivo |
-| `snapshot` | la nota entera, en lugar de `ops`, cuando al dispositivo le falta mucho |
+| `snapshot` | la nota entera, en lugar de `ops`, cuando el dispositivo no la tiene o le falta mucho |
 
 | `status` | Cuándo | ¿Vienen los demás campos? |
 |---|---|---|

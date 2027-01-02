@@ -245,7 +245,9 @@ go run ./cmd/concur -user alice load -clients 20 -for 30s
 ```
 
 El servidor escribe su log en la salida estándar, una línea JSON por evento. Cada edición lleva su id
-(`contador@autor`): buscándolo se ve cuándo llegó, cuándo se guardó y a quién se envió.
+(`contador@autor`): buscándolo se ve cuándo llegó, cuándo se guardó y a quién se envió. A un
+dispositivo que no tenía la nota se le envía entera, y esa línea no lleva los ids, sino cuántas
+ediciones de cada autor recibe.
 
 ### Las piezas por separado
 

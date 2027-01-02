@@ -95,6 +95,19 @@ func newNote(t *testing.T, id string) *note.Note {
 	return n
 }
 
+// take incorpora a una réplica lo que responde el servidor.
+func take(t *testing.T, n *note.Note, got api.Result) {
+	t.Helper()
+	if got.Snapshot != nil {
+		if err := n.Merge(*got.Snapshot); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, op := range got.Ops {
+		n.Apply(op)
+	}
+}
+
 // one es una petición con una sola nota.
 func one(id string, vector note.Vector, ops []note.Op) map[string]api.Update {
 	return map[string]api.Update{id: {Vector: vector, Ops: append([]note.Op{}, ops...)}}
@@ -115,16 +128,12 @@ func TestTwoDevicesMeetThroughTheServer(t *testing.T) {
 
 	// El otro dispositivo no sabe que la nota existe, y se entera al preguntar.
 	got = n.sync(phone, map[string]api.Update{}).Notes[noteID]
-	if got.Status != 200 || len(got.Ops) != 4 {
+	if got.Status != 200 || got.Vector[laptop] != 4 {
 		t.Fatalf("al otro dispositivo se le responde %+v", got)
 	}
-	for _, op := range got.Ops {
-		b.Apply(op)
-	}
+	take(t, b, got)
 	n.sync(phone, one(noteID, note.Vector{laptop: 4}, write(t, b, phone, 4, "!")))
-	for _, op := range n.sync(laptop, one(noteID, a.Vector(), nil)).Notes[noteID].Ops {
-		a.Apply(op)
-	}
+	take(t, a, n.sync(laptop, one(noteID, a.Vector(), nil)).Notes[noteID])
 	if a.Text() != "hola!" || b.Text() != "hola!" {
 		t.Errorf("leen %q y %q", a.Text(), b.Text())
 	}
@@ -293,17 +302,28 @@ func TestEachUserGetsTheirNotes(t *testing.T) {
 	}
 }
 
-func TestWhoIsFarBehindGetsASnapshot(t *testing.T) {
+func TestWhoGetsASnapshot(t *testing.T) {
 	n := newNode(t)
 	a := newNote(t, noteID)
-	n.sync(laptop, one(noteID, note.Vector{}, write(t, a, laptop, 0, strings.Repeat("a", api.MaxOps))))
-	n.sync(laptop, one(noteID, a.Vector(), write(t, a, laptop, 0, "b")))
 
+	// Quien no tiene la nota, por corta que sea.
+	n.sync(laptop, one(noteID, note.Vector{}, write(t, a, laptop, 0, "ab")))
+	for name, notes := range map[string]map[string]api.Update{
+		"no sabe que existe": {},
+		"la tiene vacía":     one(noteID, note.Vector{}, nil),
+	} {
+		if got := n.sync(phone, notes).Notes[noteID]; got.Snapshot == nil || got.Ops != nil {
+			t.Errorf("a quien %s se le dan %d operaciones", name, len(got.Ops))
+		}
+	}
+
+	// Quien va muy atrasado. A los demás se les dan las operaciones que les faltan.
+	n.sync(laptop, one(noteID, a.Vector(), write(t, a, laptop, 0, strings.Repeat("c", api.MaxOps))))
 	for _, c := range []struct {
 		has      int
 		ops      int
 		snapshot bool
-	}{{0, 0, true}, {1, api.MaxOps, false}, {api.MaxOps, 1, false}, {api.MaxOps + 1, 0, false}} {
+	}{{1, 0, true}, {2, api.MaxOps, false}, {api.MaxOps + 1, 1, false}, {api.MaxOps + 2, 0, false}} {
 		got := n.sync(phone, one(noteID, note.Vector{laptop: c.has}, nil)).Notes[noteID]
 		if len(got.Ops) != c.ops || (got.Snapshot != nil) != c.snapshot || (got.Ops == nil) != c.snapshot {
 			t.Errorf("a quien tiene %d se le dan %d operaciones (instantánea: %v)", c.has, len(got.Ops), got.Snapshot != nil)
@@ -316,13 +336,13 @@ func TestWhoIsFarBehindGetsASnapshot(t *testing.T) {
 		}
 	}
 
-	// También la recibe quien va poco atrasado, si lo que le falta ya no está en el log.
+	// Y quien va poco atrasado, si lo que le falta ya no está en el log.
 	kept, err := n.store.Note(noteID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	kept.TrimLog(kept.Vector())
-	if got := n.sync(phone, one(noteID, note.Vector{laptop: api.MaxOps}, nil)).Notes[noteID]; got.Snapshot == nil {
+	if got := n.sync(phone, one(noteID, note.Vector{laptop: api.MaxOps + 1}, nil)).Notes[noteID]; got.Snapshot == nil {
 		t.Errorf("le faltaba una que ya no está en el log, y se le dan %d operaciones", len(got.Ops))
 	}
 }
@@ -337,31 +357,37 @@ func TestALongReplyIsSplit(t *testing.T) {
 		id := fmt.Sprintf("alice/%016x", i)
 		n.sync(laptop, one(id, note.Vector{}, write(t, newNote(t, id), laptop, 0, "hola!")))
 	}
-	for name, known := range map[string]bool{"sabe qué notas hay": true, "no sabe qué notas hay": false} {
+	for _, c := range []struct {
+		has    int // letras que ya tiene de cada nota
+		rounds int // respuestas que hacen falta
+	}{{0, 3}, {1, 2}} {
 		have := map[string]api.Update{}
-		if known {
+		if c.has > 0 {
 			for i := range notes {
-				have[fmt.Sprintf("alice/%016x", i)] = api.Update{Vector: note.Vector{}, Ops: []note.Op{}}
+				have[fmt.Sprintf("alice/%016x", i)] = api.Update{Vector: note.Vector{laptop: c.has}, Ops: []note.Op{}}
 			}
 		}
 		complete, rounds := 0, 0
 		for more := true; more; rounds++ {
 			res := n.sync(phone, have)
-			items := 0
+			room := n.maxReply
 			for id, got := range res.Notes {
-				items += len(got.Ops)
-				if len(got.Ops) > 0 {
-					complete++
-					have[id] = api.Update{Vector: got.Vector, Ops: []note.Op{}}
+				if got.Vector[laptop] == have[id].Vector[laptop] || got.Snapshot == nil && len(got.Ops) == 0 {
+					continue // estaba al día, o no cabía
+				}
+				complete++
+				have[id] = api.Update{Vector: got.Vector, Ops: []note.Op{}}
+				if room -= len(got.Ops); got.Snapshot != nil {
+					room -= len(got.Snapshot.Text)
 				}
 			}
-			if items > n.maxReply {
-				t.Errorf("%s: una respuesta lleva %d operaciones", name, items)
+			if room < 0 {
+				t.Errorf("con %d letras de cada nota, una respuesta se pasa en %d", c.has, -room)
 			}
 			more = res.More
 		}
-		if complete != notes || rounds != 3 {
-			t.Errorf("%s: en %d respuestas recibe %d notas de %d", name, rounds, complete, notes)
+		if complete != notes || rounds != c.rounds {
+			t.Errorf("con %d letras de cada nota, en %d respuestas recibe %d notas de %d", c.has, rounds, complete, notes)
 		}
 	}
 }
@@ -387,7 +413,9 @@ func TestWhenTheDiskFails(t *testing.T) {
 		t.Errorf("el log no dice que ha fallado el disco:\n%s", n.out)
 	}
 	// Lo que había se sigue leyendo, y sin contar lo que no se pudo guardar.
-	if got := n.sync(phone, map[string]api.Update{}).Notes[noteID]; len(got.Ops) != 4 || got.Vector[laptop] != 4 {
+	b := newNote(t, noteID)
+	got := n.sync(phone, map[string]api.Update{}).Notes[noteID]
+	if take(t, b, got); b.Text() != "hola" || got.Vector[laptop] != 4 {
 		t.Errorf("a quien lee se le responde %+v", got.State)
 	}
 }
@@ -417,18 +445,14 @@ func TestManyClientsAtOnce(t *testing.T) {
 				request := one(noteID, have, write(t, replicas[i], author, 0, "x"))
 				ownID := fmt.Sprintf("alice/%016x", 100+i)
 				request[ownID] = api.Update{Vector: own.Vector(), Ops: write(t, own, author, 0, "y")}
-				for _, op := range n.sync(author, request).Notes[noteID].Ops {
-					replicas[i].Apply(op)
-				}
+				take(t, replicas[i], n.sync(author, request).Notes[noteID])
 			}
 		})
 	}
 	wg.Wait()
 	for i, replica := range replicas {
 		author := fmt.Sprintf("alice/%016x", i+1)
-		for _, op := range n.sync(author, one(noteID, replica.Vector(), nil)).Notes[noteID].Ops {
-			replica.Apply(op)
-		}
+		take(t, replica, n.sync(author, one(noteID, replica.Vector(), nil)).Notes[noteID])
 		if replica.Text() != strings.Repeat("x", clients*rounds) {
 			t.Errorf("el cliente %d tiene %d letras, y tenían que ser %d", i, len(replica.Text()), clients*rounds)
 		}
@@ -459,11 +483,13 @@ func (n *node) events(op string) []string {
 func TestEachEditLeavesATrace(t *testing.T) {
 	n := newNode(t)
 	a := newNote(t, noteID)
-	request := one(noteID, note.Vector{}, write(t, a, laptop, 0, "ñ"))
+	n.sync(laptop, one(noteID, note.Vector{}, write(t, a, laptop, 0, "h")))
+	n.sync(phone, map[string]api.Update{}) // no la tiene: se le da entera
+	request := one(noteID, a.Vector(), write(t, a, laptop, 1, "ñ"))
 	n.sync(laptop, request)
-	n.sync(phone, map[string]api.Update{})
+	n.sync(phone, one(noteID, note.Vector{laptop: 1}, nil))
 	n.sync(laptop, request) // llega otra vez, y no se guarda otra vez (F9)
-	if got := n.events("1@" + laptop); !slices.Equal(got, []string{"client_sync", "ops_stored", "client_sync", "client_sync"}) {
+	if got := n.events("2@" + laptop); !slices.Equal(got, []string{"client_sync", "ops_stored", "client_sync", "client_sync"}) {
 		t.Errorf("el rastro de la edición es %v\n%s", got, n.out)
 	}
 
@@ -477,11 +503,8 @@ func TestEachEditLeavesATrace(t *testing.T) {
 
 	// Lo que se rechaza sí, y también qué se da con una instantánea.
 	n.sync(bob, request)
-	kept, _ := n.store.Note(noteID)
-	kept.TrimLog(kept.Vector())
-	n.sync(phone, map[string]api.Update{})
 	for _, want := range []string{
-		`"client":"` + bob + `","note":"` + noteID + `","status":403,"received":["1@` + laptop + `"]}`,
+		`"client":"` + bob + `","note":"` + noteID + `","status":403,"received":["2@` + laptop + `"]}`,
 		`"client":"` + phone + `","note":"` + noteID + `","status":200,"received":[],"snapshot":{"` + laptop + `":1}}`,
 	} {
 		if !strings.Contains(n.out.String(), want) {

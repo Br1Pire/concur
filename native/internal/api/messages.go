@@ -38,8 +38,8 @@ type Result struct {
 	*State
 }
 
-// State es cómo está una nota en el servidor, y lo que le falta al dispositivo: Ops o, si es
-// mucho, Snapshot.
+// State es cómo está una nota en el servidor, y lo que le falta al dispositivo: Ops o, si no tiene
+// la nota o le falta mucho, Snapshot.
 type State struct {
 	Confirmed int            `json:"confirmed"` // hasta qué número, de las del dispositivo
 	Vector    note.Vector    `json:"vector"`
