@@ -221,6 +221,47 @@ func TestADeviceSurvivesARestart(t *testing.T) {
 	a.expect(id, "la!?", Progress{Sent: 7})
 }
 
+// Uno escribe al final mientras le llega texto que otro escribe al principio. Como depende de quién
+// llegue antes, se repite muchas veces.
+func TestTheEndMoves(t *testing.T) {
+	const rounds, count = 50, 200
+	for range rounds {
+		a := newDevice(t, nil)
+		id := a.new()
+		a.insert(id, 0, "ñ")
+		other, err := note.New(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := other.Merge(a.notes[id].Snapshot()); err != nil {
+			t.Fatal(err)
+		}
+		ops, err := other.Insert("alice/0000000000000001", 0, strings.Repeat("-", count))
+		if err != nil {
+			t.Fatal(err)
+		}
+		received := make(chan error, count)
+		go func() {
+			for _, op := range ops {
+				state := &api.State{Vector: note.Vector{}, Ops: []note.Op{op}}
+				_, err := a.receive(api.SyncResponse{Notes: map[string]api.Result{id: {Status: 200, State: state}}})
+				received <- err
+			}
+		}()
+		for range count {
+			a.insert(id, End, "x")
+		}
+		for range count {
+			if err := <-received; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if text := a.text(id); text != strings.Repeat("-", count)+"ñ"+strings.Repeat("x", count) {
+			t.Fatalf("queda %q", text)
+		}
+	}
+}
+
 // El disco que se usa va con el tamaño de las notas y no con su historia. Lo que no está
 // confirmado se guarda como operación, aunque el texto ya lo recoja la instantánea: si el servidor
 // pierde su disco, hay que volver a enviárselo.

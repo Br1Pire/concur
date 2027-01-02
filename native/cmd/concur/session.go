@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"concur/internal/client"
 )
@@ -212,8 +211,7 @@ func (s *session) place(args []string) (id string, i int, err error) {
 		return "", 0, err
 	}
 	if args[1] == "end" {
-		text, err := s.Text(id)
-		return id, utf8.RuneCountInString(text), err
+		return id, client.End, nil
 	}
 	if i, err = strconv.Atoi(args[1]); err != nil {
 		return "", 0, fmt.Errorf("no se entiende la posición %q", args[1])

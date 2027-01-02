@@ -37,11 +37,11 @@ func TestCommands(t *testing.T) {
 		{"read " + digits[:4], "hola  a todos \n", ""},
 		{"delete " + digits + " 5", "", ""},
 		{"delete " + digits + " 5 2", "", ""},
-		{"insert " + digits + " end !", "", ""},
+		{"insert " + digits + " end ñ!", "", ""},
 		{"insert " + digits + " 4  ", "", ""},
-		{"list", id + " hola  todos !\n", ""},
+		{"list", id + " hola  todos ñ!\n", ""},
 		{"  status ", s.Author + " con http://127.0.0.1:1, sincronizado\n" +
-			id + "  en el dispositivo 19, enviadas 0, confirmadas 0\n", ""},
+			id + "  en el dispositivo 20, enviadas 0, confirmadas 0\n", ""},
 		{"help", help, ""},
 		{"", "", ""},
 
@@ -53,7 +53,7 @@ func TestCommands(t *testing.T) {
 		{"read", "", `no se entiende "read"`},
 		{"insert " + digits + " 0", "", "no se entiende"},
 		{"hola", "", `no se entiende "hola"`},
-		{"list", id + " hola  todos !\n", ""},
+		{"list", id + " hola  todos ñ!\n", ""},
 	} {
 		out.Reset()
 		err := s.do(c.line)

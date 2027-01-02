@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"concur/internal/note"
 )
@@ -47,9 +48,19 @@ func (c *Client) New() (string, error) {
 	return id, c.commit(record{Note: id})
 }
 
-// Insert escribe text en la posición i de una nota.
+// End es la posición que hay detrás del último carácter.
+const End = -1
+
+// Insert escribe text en la posición i de una nota. Una posición solo vale para el texto que hay en
+// ese momento: si llega algo de otro dispositivo, las siguientes se mueven. Por eso End se mira
+// aquí, con el cerrojo tomado, y no antes de llamar.
 func (c *Client) Insert(id string, i int, text string) error {
-	return c.edit(id, func(n *note.Note) ([]note.Op, error) { return n.Insert(c.Author, i, text) })
+	return c.edit(id, func(n *note.Note) ([]note.Op, error) {
+		if i == End {
+			i = utf8.RuneCountInString(n.Text())
+		}
+		return n.Insert(c.Author, i, text)
+	})
 }
 
 // Delete borra count caracteres de una nota a partir de la posición i, y devuelve los que eran.

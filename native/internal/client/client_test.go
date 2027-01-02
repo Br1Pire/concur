@@ -187,7 +187,7 @@ func TestWhatCannotBeOpened(t *testing.T) {
 	}
 	id := a.new()
 	a.insert(id, 0, "hola")
-	for _, err := range []error{a.Insert(id, -1, "x"), a.Insert(id, 5, "x")} {
+	for _, err := range []error{a.Insert(id, -2, "x"), a.Insert(id, 5, "x")} {
 		if err == nil {
 			t.Error("se escribe en una posición que no existe")
 		}
